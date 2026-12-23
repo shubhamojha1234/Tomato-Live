@@ -1,0 +1,4 @@
+target/*
+!target/tomato-*.jar
+.env*
+*.log

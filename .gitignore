@@ -1,0 +1,15 @@
+**/target/
+**/node_modules/
+**/dist/
+.env
+.env.*
+!.env.example
+*.log
+__pycache__/
+.idea/
+.DS_Store
+# Local test overrides
+docker-compose.override.yml
+
+.venv/
+run.json
