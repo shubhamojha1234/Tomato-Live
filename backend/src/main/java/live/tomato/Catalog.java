@@ -21,28 +21,36 @@ class Catalog {
 
   static final String BASE =
       """
-select r.id,u.name,r.cuisine,r.image,r.prep_minutes,r.is_open,a.address,a.lat,a.lng,
+select r.id,u.name,r.contact,r.photo_url,r.cuisine,case when ? then m.photo else r.image end image,r.prep_minutes,taking_orders(r) is_open,a.address,a.lat,a.lng,
 coalesce((select round(avg(v.rating),1) from reviews v join orders o on v.order_id=o.id where o.restaurant_id=r.id),r.rating) as rating,
-(select min(price) from menu_items i join menu_categories c on c.id=i.category_id where c.restaurant_id=r.id and not deleted and available) as price,
-(select string_agg(i.name,', ') from menu_items i join menu_categories c on c.id=i.category_id where c.restaurant_id=r.id and not deleted and available) as dishes
+m.price,m.dishes,m.dish_categories
 from restaurants r join users u on u.id=r.id join restaurant_addresses a on a.restaurant_id=r.id
+cross join lateral (
+  select min(i.price) price,string_agg(i.name,', ' order by i.id) dishes,
+  string_agg(distinct i.image,',') dish_categories,(array_agg(i.image order by i.id))[1] photo
+  from menu_listings i join menu_categories c on c.id=i.category_id
+  where c.restaurant_id=r.id and i.deleted is false and i.available is true and (not ? or i.veg is true)
+) m
 """;
 
   @GetMapping("/restaurants")
-  List<?> list() {
-    return db.rows(BASE + " where r.listed order by r.id");
+  List<?> list(@RequestParam(defaultValue = "false") boolean veg) {
+    return db.rows(
+        BASE + " where r.listed and (not ? or m.price is not null) order by r.id", veg, veg, veg);
   }
 
   @GetMapping("/restaurants/{id}")
-  Map<String, Object> detail(@PathVariable String id) {
-    var r = db.one(BASE + " where r.id=?", id);
+  Map<String, Object> detail(
+      @PathVariable String id, @RequestParam(defaultValue = "false") boolean veg) {
+    var r = db.one(BASE + " where r.id=?", veg, veg, id);
     r.put(
         "menu",
         db.rows(
-            "select i.*,c.name category from menu_items i join menu_categories c on"
-                + " c.id=i.category_id where c.restaurant_id=? and not deleted order by"
-                + " c.name,i.id",
-            id));
+            "select i.*,c.name category from menu_listings i join menu_categories c on"
+                + " c.id=i.category_id where c.restaurant_id=? and not deleted"
+                + " and (not ? or (i.veg is true and i.available is true)) order by c.name,i.id",
+            id,
+            veg));
     r.put(
         "reviews",
         db.rows(
@@ -76,7 +84,7 @@ from restaurants r join users u on u.id=r.id join restaurant_addresses a on a.re
         k.location.lat(),
         k.location.lng(),
         me());
-    return detail(me());
+    return detail(me(), false);
   }
 
   record Food(
@@ -163,12 +171,12 @@ from restaurants r join users u on u.id=r.id join restaurant_addresses a on a.re
   }
 
   @GetMapping("/cart")
-  List<?> cart() {
+  List<Map<String, Object>> cart() {
     allow("CUSTOMER");
     return db.rows(
         "select i.id item_id,i.name,i.image,i.price,ci.quantity,c.restaurant_id,u.name restaurant"
-            + " from cart_items ci join menu_items i on i.id=ci.item_id join menu_categories c on"
-            + " c.id=i.category_id join users u on u.id=c.restaurant_id where ci.customer_id=?"
+            + " from cart_items ci join menu_listings i on i.id=ci.item_id join menu_categories c"
+            + " on c.id=i.category_id join users u on u.id=c.restaurant_id where ci.customer_id=?"
             + " order by i.id",
         me());
   }
@@ -187,7 +195,7 @@ from restaurants r join users u on u.id=r.id join restaurant_addresses a on a.re
       String restaurant =
           (String)
               db.one(
-                      "select restaurant_id from menu_categories c join menu_items i on"
+                      "select restaurant_id from menu_categories c join menu_listings i on"
                           + " i.category_id=c.id where i.id=? and i.available and not i.deleted",
                       item.item_id)
                   .get("restaurant_id");

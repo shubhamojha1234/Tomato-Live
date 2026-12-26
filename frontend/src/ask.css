@@ -1,0 +1,438 @@
+.ask-launch {
+  position: fixed;
+  z-index: 6;
+  right: clamp(16px, 3vw, 42px);
+  bottom: calc(22px + env(safe-area-inset-bottom));
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 14px 20px;
+  color: white;
+  background: #d92131;
+  box-shadow:
+    0 6px 22px #99132035,
+    0 0 0 3px white;
+  border-radius: 40px;
+  font-weight: 800;
+  font-size: 15px;
+}
+.ask-launch:hover {
+  background: #be1726;
+  transform: translateY(-2px);
+}
+.ask-dialog {
+  width: min(438px, 96vw);
+  height: min(744px, 93dvh);
+  max-height: 96dvh;
+  margin: auto 24px 22px auto;
+  border-radius: 24px;
+  box-shadow: 0 18px 68px #31101636;
+  text-align: left;
+  --accent: #c82231;
+  --soft: #fff1f1;
+}
+.ask-dialog::backdrop {
+  background: #17171d4a;
+  backdrop-filter: blur(2px);
+}
+.ask-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  background: white;
+}
+.ask-panel h2,
+.ask-panel h3 {
+  font-family: var(--heading);
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.3;
+  letter-spacing: -0.04em;
+}
+.ask-panel small {
+  display: block;
+  color: #686871;
+  font-size: 12.5px;
+  line-height: 1.45;
+  font-weight: 450;
+}
+.ask-panel svg {
+  flex-shrink: 0;
+}
+.ask-head {
+  display: flex;
+  align-items: center;
+  padding: 17px 19px;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.ask-head img {
+  width: 38px;
+  margin-right: 3px;
+}
+.ask-head div {
+  flex: 1;
+}
+.ask-head button {
+  background: #f6f6f7;
+  border-radius: 50%;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+}
+.ask-head button:hover {
+  background: #ebebef;
+}
+.ask-feed {
+  flex: 1;
+  position: relative;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px;
+  scrollbar-width: thin;
+  background: #fcfbfb;
+}
+.ask-greeting {
+  background: linear-gradient(115deg, #fff0e8, #ffe8eb);
+  position: relative;
+  border-radius: 20px;
+  padding: 21px;
+  isolation: isolate;
+  overflow: hidden;
+  margin-bottom: 18px;
+}
+.ask-greeting::after {
+  content: "";
+  position: absolute;
+  right: -11%;
+  bottom: -27%;
+  width: 55%;
+  aspect-ratio: 1;
+  z-index: -1;
+  background: url(/food/categories.png) left top/400% 300% no-repeat;
+  transform: rotate(12deg);
+  mix-blend-mode: multiply;
+  border-radius: 50%;
+}
+.ask-greeting b,
+.ask-greeting span,
+.ask-links button,
+.ask-receipt b,
+.ask-add,
+.ask-place {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.ask-greeting b {
+  color: var(--accent);
+}
+.ask-greeting h2 {
+  font-size: clamp(24px, 6vw, 29px);
+  line-height: 1.16;
+  margin: 10px 0 15px;
+}
+.ask-greeting span {
+  font-size: 13px;
+  color: #72484a;
+  max-width: 67%;
+}
+.ask-intro > button,
+.ask-option,
+.ask-pick {
+  display: flex;
+  text-align: left;
+  align-items: center;
+  width: 100%;
+  border: 1px solid var(--line);
+  background: white;
+  gap: 12px;
+  margin: 9px 0 0;
+  border-radius: 14px;
+  font-weight: 650;
+  padding: 14px;
+}
+.ask-intro > button svg:first-child {
+  color: var(--accent);
+}
+.ask-intro > button svg:last-child,
+.ask-option > svg,
+.ask-place svg:last-child {
+  margin-left: auto;
+  color: #85858b;
+}
+.ask-intro > small {
+  padding: 15px 3px 3px;
+}
+.ask-option:hover,
+.ask-intro > button:hover,
+.ask-pick:hover {
+  border-color: #f6b6b9;
+  background: #fffbfb;
+}
+.ask-user {
+  margin-left: auto;
+  border-radius: 16px 16px 4px 16px;
+  background: #26262c;
+  color: white;
+  padding: 10px 14px;
+  width: fit-content;
+  max-width: 90%;
+}
+.ask-reply {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 16px 0 12px;
+  white-space: pre-line;
+}
+.ask-reply img {
+  width: 24px;
+}
+.ask-turn + .ask-turn {
+  margin-top: 20px;
+}
+.ask-box {
+  display: flex;
+  flex-direction: column;
+  padding: 17px;
+  border-radius: 18px;
+  gap: 10px;
+  background: white;
+  box-shadow: 0 3px 12px #32101306;
+  border: 1px solid var(--line);
+}
+.ask-pick {
+  font-weight: 500;
+  padding: 11px;
+  gap: 10px;
+}
+.ask-pick .food {
+  height: 64px;
+  width: 64px;
+  border-radius: 11px;
+}
+.ask-pick strong,
+.ask-option strong {
+  display: block;
+  font-size: 14px;
+}
+.ask-pick b {
+  display: block;
+  font-size: 13px;
+  margin-top: 4px;
+}
+.ask-add {
+  color: var(--accent);
+  margin-left: auto;
+  background: var(--soft);
+  padding: 7px 9px;
+  font-weight: 750;
+  border-radius: 9px;
+  gap: 2px;
+}
+.ask-eyebrow {
+  color: var(--accent);
+  text-transform: uppercase;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  font-size: 11.5px;
+}
+.ask-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+}
+.ask-item .food {
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+}
+.ask-item > div:not(.food, .ask-qty) {
+  flex: 1;
+}
+.ask-qty {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 9px;
+  border: 1px solid #f7c2c4;
+  color: var(--accent);
+  font-weight: 750;
+}
+.ask-qty button {
+  width: 28px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+}
+.ask-box dl {
+  border-top: 1px dashed #ddd;
+  margin-top: 4px;
+  padding-top: 8px;
+  font-size: 13px;
+}
+.ask-box dl > div {
+  display: flex;
+  justify-content: space-between;
+  line-height: 1.8;
+}
+.ask-box dl > div:last-child {
+  font-size: 16px;
+  font-weight: 800;
+  margin-top: 2px;
+}
+.ask-box .primary {
+  background: var(--accent);
+  font-size: 14px;
+  padding: 8px 12px;
+  height: auto;
+}
+.ask-place {
+  background: #f8f8fa;
+  padding: 10px;
+  border-radius: 9px;
+  text-align: left;
+  font-size: 13px;
+}
+.ask-subtle {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 650;
+  padding: 4px;
+}
+.ask-receipt {
+  background: #f4fcf7;
+  border-color: #cfeeda;
+}
+.ask-receipt b {
+  color: #14733e;
+}
+.ask-receipt span {
+  font-size: 13px;
+  user-select: all;
+}
+.ask-footer {
+  border-top: 1px solid var(--line);
+  padding: 12px 16px max(16px, env(safe-area-inset-bottom));
+}
+.ask-links {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ask-links button {
+  font-weight: 650;
+  padding: 6px 11px;
+  font-size: 12px;
+  border-radius: 24px;
+  border: 1px solid var(--line);
+}
+.ask-links button:hover {
+  background: var(--soft);
+  color: var(--accent);
+}
+.ask-footer form {
+  display: flex;
+  align-items: center;
+  background: #f6f6f8;
+  border-radius: 14px;
+  padding: 6px;
+  margin-top: 10px;
+  border: 1px solid #ededf1;
+}
+.ask-footer form:focus-within {
+  border-color: #f1989f;
+}
+.ask-footer form input:not([type="checkbox"]) {
+  background: none;
+  outline: none;
+  border: none;
+  height: 38px;
+  min-width: 0;
+  padding: 0 10px;
+  font-size: 14px;
+}
+.ask-footer form button {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  color: white;
+  background: var(--accent);
+  flex-shrink: 0;
+}
+@media (max-width: 750px) {
+  .ask-launch {
+    font-size: 14px;
+    padding: 11px 15px;
+    bottom: calc(15px + env(safe-area-inset-bottom));
+  }
+  body:has(.cartbar) .ask-launch {
+    bottom: 92px;
+  }
+  .ask-dialog {
+    margin: auto auto 0;
+    border-radius: 22px 22px 0 0;
+    width: 100vw;
+    max-width: none;
+    height: 93dvh;
+    max-height: 100dvh;
+  }
+  .ask-feed {
+    padding: 14px;
+  }
+  .ask-head {
+    padding: 13px 14px;
+  }
+  .ask-greeting::after {
+    right: -15%;
+  }
+  .ask-footer form input:not([type="checkbox"]) {
+    font-size: 16px;
+  }
+  .ask-pick .food {
+    width: 52px;
+    height: 52px;
+  }
+  .ask-box {
+    padding: 14px;
+  }
+}
+.ask-facts > div {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  justify-content: space-between;
+  font-size: 13px;
+}
+.ask-facts > div span {
+  color: #66656e;
+  flex-shrink: 0;
+}
+.ask-facts b {
+  text-align: right;
+}
+.ask-facts div + div {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.ask-footer form .ask-mic {
+  margin-right: 6px;
+  background: white;
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+.ask-footer form .ask-mic[aria-pressed="true"] {
+  color: #be1726;
+  background: #ffe1e2;
+}
+.ask-voice-hint {
+  margin-top: 8px;
+}

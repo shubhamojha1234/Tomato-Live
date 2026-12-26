@@ -116,6 +116,7 @@ class Security {
                         "/api/auth/demo",
                         "/api/eval/actors",
                         "/api/payments/webhook",
+                        "/api/payments/stripe/webhook",
                         "/docs",
                         "/swagger-ui/**",
                         "/v3/api-docs/**",
@@ -123,6 +124,8 @@ class Security {
                     .permitAll()
                     .requestMatchers(
                         org.springframework.http.HttpMethod.GET,
+                        "/api/discover",
+                        "/api/collections",
                         "/api/restaurants",
                         "/api/restaurants/*")
                     .permitAll()

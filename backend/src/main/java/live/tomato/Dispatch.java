@@ -85,8 +85,15 @@ class Dispatch {
   @Transactional
   public void match(String id) {
     var o = orders.lock(id);
-    if (!"READY".equals(o.get("status")) || o.get("rider_id") != null) {
+    if (o.get("pickup_slot_id") != null
+        || !"READY".equals(o.get("status"))
+        || o.get("rider_id") != null) {
       finish(id);
+      return;
+    }
+    // A stale or prematurely delivered broker message cannot bypass the stored cutoff.
+    if (Boolean.TRUE.equals(o.get("dispatch_waiting"))) {
+      orders.schedule(id);
       return;
     }
     var open =
@@ -116,7 +123,9 @@ and f.created_at>now()-interval '60 seconds')
             id);
     var ids = eligible.stream().map(row -> row.get("id")).collect(Collectors.toSet());
     boolean surge =
-        db.count("select count(*) from dispatch_events")
+        db.count(
+                "select count(*) from dispatch_events e join orders o on o.id=e.order_id where"
+                    + " o.dispatch_at is null or o.dispatch_at<=now()")
             > eligible.stream().mapToInt(r -> (int) r.get("slots")).sum();
     for (var c : nearby) {
       if (!ids.contains(c.id())) continue;
@@ -185,10 +194,12 @@ class Offers {
         db.rows(
             """
 select f.id offer_id,f.order_id,f.expires_at,f.distance_m,f.surge,u.name restaurant,
-a.address pickup_address,a.lat pickup_lat,a.lng pickup_lng,o.address,o.lat,o.lng
+a.address pickup_address,a.lat pickup_lat,a.lng pickup_lng,o.address,o.lat,o.lng,
+w.starts_at delivery_start,w.ends_at delivery_end
 from rider_offers f join orders o on f.order_id=o.id join users u on u.id=o.restaurant_id
 join restaurant_addresses a on a.restaurant_id=u.id
-where f.rider_id=? and f.state='OPEN' and f.expires_at>clock_timestamp() order by f.expires_at
+left join delivery_slots w on w.id=o.delivery_slot_id
+where o.pickup_slot_id is null and f.rider_id=? and f.state='OPEN' and f.expires_at>clock_timestamp() order by f.expires_at
 """,
             id));
   }
@@ -212,7 +223,10 @@ where f.rider_id=? and f.state='OPEN' and f.expires_at>clock_timestamp() order b
     String id = (String) f.get("order_id");
     var o = orders.lock(id);
     require(
-        "READY".equals(o.get("status")) && o.get("rider_id") == null,
+        o.get("pickup_slot_id") == null
+            && !Boolean.TRUE.equals(o.get("dispatch_waiting"))
+            && "READY".equals(o.get("status"))
+            && o.get("rider_id") == null,
         409,
         "Order no longer available");
     db.one("select id from riders where id=? for update", riderId);

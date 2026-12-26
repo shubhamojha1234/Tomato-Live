@@ -1,3 +1,5 @@
+import { Group } from "./groups";
+import { Combined } from "./combined";
 import React, { useEffect, useState, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -48,6 +50,8 @@ import { Kitchen, Rider, Admin } from "./dashboards";
 import "@fontsource-variable/dm-sans";
 import "@fontsource-variable/plus-jakarta-sans";
 import "./style.css";
+
+const AskTomato = React.lazy(() => import("./AskTomato"));
 
 function Auth() {
   const { modal, setModal, login, config, busy, catalog } = useApp();
@@ -312,9 +316,17 @@ function Profile() {
   );
 }
 function Header() {
-  const { user, place, setModal, count, search, setSearch } = useApp(),
+  const { user, place, setModal, count, search, setSearch, veg, setVeg, cart } =
+      useApp(),
     nav = useNavigate(),
-    { pathname } = useLocation();
+    { pathname, search: query } = useLocation();
+  const pickup = new URLSearchParams(query).get("pickup");
+  const cartPath =
+    pickup &&
+    cart.length &&
+    pathname === "/restaurants/" + cart[0].restaurant_id
+      ? "/cart?pickup=" + encodeURIComponent(pickup)
+      : "/cart";
   const shop = !user || user.role === "CUSTOMER";
   return (
     <header>
@@ -340,20 +352,38 @@ function Header() {
               </span>
               <ChevronDown size={15} strokeWidth={2.5} />
             </button>
-            <div className="searchbar">
-              <Search size={20} />
-              <input
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  if (pathname !== "/") nav("/");
-                }}
-                placeholder="Search for restaurants or dishes"
-                aria-label="Search for restaurants or dishes"
-              />
-              {search && (
-                <button aria-label="Clear search" onClick={() => setSearch("")}>
-                  <X size={17} />
+            <div className="store-search">
+              <div className="searchbar">
+                <Search size={20} />
+                <input
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    if (pathname !== "/") nav("/");
+                  }}
+                  placeholder="Search for restaurants or dishes"
+                  aria-label="Search for restaurants or dishes"
+                />
+                {search && (
+                  <button
+                    aria-label="Clear search"
+                    onClick={() => setSearch("")}
+                  >
+                    <X size={17} />
+                  </button>
+                )}
+              </div>
+              {(pathname === "/" ||
+                pathname === "/saved" ||
+                pathname.startsWith("/restaurants/")) && (
+                <button
+                  className="veg-switch"
+                  role="switch"
+                  aria-checked={veg}
+                  onClick={() => setVeg(!veg)}
+                >
+                  <span className="veg-symbol" aria-hidden="true" /> Veg Mode{" "}
+                  <span className="switch-track" aria-hidden="true" />
                 </button>
               )}
             </div>
@@ -376,7 +406,7 @@ function Header() {
             <span>{user ? user.name.split(" ")[0] : "Sign in"}</span>
           </button>
           {shop && (
-            <Link to="/cart" className="cart">
+            <Link to={cartPath} className="cart">
               <ShoppingBag size={19} />
               <span>Cart</span>
               {count > 0 && <em>{count}</em>}
@@ -387,14 +417,26 @@ function Header() {
     </header>
   );
 }
+const placeKey = (user) => "tomato.place." + (user?.id || "guest");
+const vegKey = (user) => "tomato.veg." + (user?.id || "guest");
 function App() {
   const [user, updateUser] = useState(session),
     [modal, setModal] = useState(""),
     [toast, notify] = useState(""),
     [busy, setBusy] = useState(false),
     [search, setSearch] = useState("");
+  const [veg, setVeg] = useState(
+    () => localStorage.getItem(vegKey(user)) === "true",
+  );
+  useEffect(() => {
+    localStorage.setItem(vegKey(user), String(veg));
+  }, [veg, user?.id]);
+  const [healthy, setHealthy] = useState(false),
+    [pack, setPack] = useState("");
   const [place, setPlace] = useState(
-    () => JSON.parse(localStorage.place || "null") || locations[0],
+    () =>
+      JSON.parse(localStorage.getItem(placeKey(user)) || "null") ||
+      locations[0],
   );
   const customer = user?.role === "CUSTOMER",
     nav = useNavigate(),
@@ -417,6 +459,14 @@ function App() {
   function setUser(u) {
     if (u) sessionStorage.setItem("tomato", JSON.stringify(u));
     else sessionStorage.removeItem("tomato");
+    if (user?.id !== u?.id) {
+      setVeg(localStorage.getItem(vegKey(u)) === "true");
+      setHealthy(false);
+      setPack("");
+      setPlace(
+        JSON.parse(localStorage.getItem(placeKey(u)) || "null") || locations[0],
+      );
+    }
     updateUser(u);
   }
   useEffect(() => {
@@ -427,6 +477,7 @@ function App() {
         !e.config.url.startsWith("/auth/")
       ) {
         setUser(null);
+        notify("Session expired. Sign in to continue.");
         setModal("auth");
         nav("/");
       }
@@ -463,7 +514,7 @@ function App() {
         if (data.address) {
           const p = { address: data.address, lat: data.lat, lng: data.lng };
           setPlace(p);
-          localStorage.place = JSON.stringify(p);
+          localStorage.setItem(placeKey(u), JSON.stringify(p));
         }
       }
       if (u.role !== "CUSTOMER" || pathname.startsWith("/dashboard")) nav("/");
@@ -479,6 +530,22 @@ function App() {
       nav("/");
     });
   }
+  function syncProfile(data) {
+    if (session()?.id !== data.id || data.id !== user?.id) return;
+    if (data.name !== user.name) setUser({ ...user, name: data.name });
+    if (data.address) {
+      const p = { address: data.address, lat: data.lat, lng: data.lng };
+      setPlace(p);
+      localStorage.setItem(placeKey(user), JSON.stringify(p));
+    }
+  }
+  useEffect(() => {
+    if (customer)
+      api
+        .get("/me")
+        .then((r) => syncProfile(r.data))
+        .catch(() => {});
+  }, [user?.id]);
   function savePlace(p) {
     run(async () => {
       if (customer)
@@ -487,7 +554,7 @@ function App() {
           address: p.address,
           location: { lat: p.lat, lng: p.lng },
         });
-      localStorage.place = JSON.stringify(p);
+      localStorage.setItem(placeKey(user), JSON.stringify(p));
       setPlace(p);
       setModal("");
     }, "Delivery address updated");
@@ -506,6 +573,7 @@ function App() {
         setModal,
         place,
         savePlace,
+        syncProfile,
         busy,
         run,
         notify,
@@ -513,6 +581,12 @@ function App() {
         logout,
         guard,
         catalog,
+        veg,
+        setVeg,
+        healthy,
+        setHealthy,
+        pack,
+        setPack,
         config,
         cart,
         count,
@@ -522,6 +596,11 @@ function App() {
       }}
     >
       <Header />
+      {customer && (
+        <React.Suspense fallback={null}>
+          <AskTomato key={user.id} />
+        </React.Suspense>
+      )}
       <main className="wrap">
         {dashboard ? (
           <Routes>
@@ -532,9 +611,11 @@ function App() {
           <Routes>
             <Route path="/" element={<Discover key="all" />} />
             <Route path="/restaurants/:id" element={<Restaurant />} />
+            <Route path="/group/:link" element={<Group />} />
             <Route path="/cart" element={<Checkout />} />
             {customer && (
               <>
+                <Route path="/combined/:id?" element={<Combined />} />
                 <Route path="/saved" element={<Discover key="saved" saved />} />
                 <Route path="/orders" element={<Orders />} />
                 <Route path="/orders/:id" element={<Order />} />

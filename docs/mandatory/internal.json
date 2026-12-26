@@ -1,0 +1,27 @@
+{
+  "riders": 100,
+  "orders": 300,
+  "elapsed_seconds": 99.5,
+  "assigned": 300,
+  "delivered": 300,
+  "success_rate": 1.0,
+  "ready_to_offer": {
+    "p50_ms": 7869,
+    "p95_ms": 14681,
+    "max_ms": 19624
+  },
+  "ready_to_accept": {
+    "p50_ms": 9234,
+    "p95_ms": 16438,
+    "max_ms": 45125
+  },
+  "errors": [],
+  "location_pings": 1931,
+  "timeouts": 3,
+  "max_load": 2,
+  "rejections": 18,
+  "late_claims_rejected": 3,
+  "double_assignments": 0,
+  "capacity_violations": 0,
+  "inconsistent_states": 0
+}

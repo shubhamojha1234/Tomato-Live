@@ -1,7 +1,20 @@
+import { StartGroup } from "./groups";
+import { Combine, BasketLink } from "./combined";
+import { Filters, Facts, Info, eligible, MorePicks } from "./options";
+import { useDiscount, Offers } from "./benefits";
+import { Ads } from "./partners";
+import { Dining, Meal } from "./dining";
+import { Gift, GiftFields, Specials } from "./special";
 import React, { useState, useRef, useEffect } from "react";
-import { Link, useParams, useNavigate } from "react-router-dom";
+import {
+  Link,
+  useParams,
+  useNavigate,
+  useSearchParams,
+} from "react-router-dom";
 import {
   ArrowRight,
+  Leaf,
   ArrowLeft,
   ChevronDown,
   Clock3,
@@ -32,9 +45,19 @@ import {
   Modal,
   Option,
   Tag,
-  title,
 } from "./base";
 import { LiveMap, useStream } from "./live";
+import { DeliveryTime, WindowLabel } from "./delivery";
+import {
+  PickupChoice,
+  PickupDetails,
+  OrderTag,
+  orderStage,
+  formatTime,
+} from "./pickup";
+import { Collections } from "./collections";
+import { OrderAgain } from "./reorder";
+import { OrderTickets } from "./tickets";
 function Hero() {
   const [slide, change] = useState(0);
   const [dish, copy, route] = [
@@ -110,7 +133,7 @@ function Hero() {
     </section>
   );
 }
-function Categories({ filter, choose }) {
+function Categories({ filter, choose, allowed }) {
   const ref = useRef();
   function scroll(n) {
     const el = ref.current;
@@ -148,17 +171,19 @@ function Categories({ filter, choose }) {
         </div>
       </div>
       <div className="rail" ref={ref} onScroll={check}>
-        {Object.entries(names).map(([k, label]) => (
-          <button
-            className={"category " + (k === filter ? "active" : "")}
-            key={k}
-            aria-pressed={k === filter}
-            onClick={() => choose(filter === k ? "" : k)}
-          >
-            <Food cut id={k} />
-            <span>{label}</span>
-          </button>
-        ))}
+        {Object.entries(names)
+          .filter(([k]) => !allowed || allowed.has(k))
+          .map(([k, label]) => (
+            <button
+              className={"category " + (k === filter ? "active" : "")}
+              key={k}
+              aria-pressed={k === filter}
+              onClick={() => choose(filter === k ? "" : k)}
+            >
+              <Food cut id={k} />
+              <span>{label}</span>
+            </button>
+          ))}
       </div>
     </section>
   );
@@ -199,12 +224,37 @@ function Card({ r }) {
   );
 }
 export function Discover({ saved }) {
-  const { catalog, favorites, search, setSearch } = useApp(),
+  const {
+      healthy,
+      pack,
+      catalog: fullCatalog,
+      favorites,
+      search,
+      setSearch,
+      veg,
+      setVeg,
+    } = useApp(),
+    vegCatalog = useApi("/restaurants?veg=true", 15000, veg),
+    catalog = veg ? vegCatalog : fullCatalog,
     [category, setCategory] = useState(""),
     [filters, setFilters] = useState([]),
     [dialog, open] = useState(""),
     [sort, setSort] = useState("Recommended");
+  const discovery = useApi(
+      "/discover?veg=" +
+        veg +
+        "&healthy=" +
+        healthy +
+        "&packaging=" +
+        encodeURIComponent(pack),
+      15000,
+    ),
+    filtered = healthy || pack;
+  const matches = discovery.data || [];
   const anchor = useRef();
+  const types = (r) => (r.dish_categories || "").split(",");
+  const allowed = veg ? new Set((catalog.data || []).flatMap(types)) : null;
+  useEffect(() => setCategory(""), [veg]);
   const choices = {
     "Rated 4.5+": (r) => r.rating >= 4.5,
     "Under 30 min": (r) => r.prep_minutes + 5 <= 30,
@@ -218,10 +268,26 @@ export function Discover({ saved }) {
     "Price: low to high": (a, b) => a.price - b.price,
   };
   const results = (catalog.data || [])
+    .flatMap((r) => {
+      if (!filtered) return [r];
+      const list = matches.filter((d) => d.restaurant_id === r.id);
+      return list.length
+        ? [
+            {
+              ...r,
+              price: list[0].price,
+              dishes: list.map((d) => d.name).join(" "),
+              image: list[0].image,
+              dish_categories: list.map((d) => d.image).join(","),
+            },
+          ]
+        : [];
+    })
     .filter(
       (r) =>
         (!saved || favorites.some((f) => f.restaurant_id === r.id)) &&
-        (!category || r.image === category) &&
+        (!category ||
+          (veg ? types(r).includes(category) : r.image === category)) &&
         filters.every((k) => choices[k](r)) &&
         [r.name, r.cuisine, r.dishes, r.address]
           .join(" ")
@@ -241,19 +307,49 @@ export function Discover({ saved }) {
     <>
       {!saved && !search && (
         <>
-          <Hero />
-          <Categories
-            filter={category}
-            choose={(x) => {
-              setCategory(x);
-              anchor.current?.scrollIntoView({
-                behavior: "smooth",
-                block: "nearest",
-              });
-            }}
-          />
+          {filtered ? (
+            <h1>Find your favourites</h1>
+          ) : veg ? (
+            <section className="veg-intro">
+              <Leaf size={27} />
+              <div>
+                <h1>Vegetarian picks</h1>
+                <p>
+                  Showing available dishes marked vegetarian by each restaurant.
+                </p>
+              </div>
+            </section>
+          ) : (
+            <Hero />
+          )}
+          {(!veg || allowed.size > 0) && (
+            <Categories
+              key={String(veg)}
+              allowed={allowed}
+              filter={category}
+              choose={(x) => {
+                setCategory(x);
+                anchor.current?.scrollIntoView({
+                  behavior: "smooth",
+                  block: "nearest",
+                });
+              }}
+            />
+          )}
         </>
       )}
+      <div className="explore-row">
+        <Filters />
+        <div className="tools">
+          <Dining />
+          <Meal />
+          <Specials />
+          <BasketLink />
+        </div>
+      </div>
+      {!filtered && !veg && !saved && !search && !category && <Ads />}
+      {!saved && !search && !category && <MorePicks rows={matches} />}
+      {!filtered && !saved && !search && !category && <Collections />}
       {saved && <Back />}
       <section ref={anchor} className="results">
         <div className="between result-head">
@@ -319,6 +415,7 @@ export function Discover({ saved }) {
                   setCategory("");
                   setFilters([]);
                   setSearch("");
+                  if (!saved) setVeg(false);
                   if (saved) window.location.assign("/");
                 }}
               >
@@ -366,12 +463,25 @@ export function Discover({ saved }) {
 }
 export function Restaurant() {
   const { id } = useParams(),
-    q = useApi("/restaurants/" + id),
+    { cart, count, veg, healthy, pack } = useApp(),
+    q = useApi("/restaurants/" + id + (veg ? "?veg=true" : ""), 15000),
     r = q.data,
-    { cart, count } = useApp(),
-    [veg, setVeg] = useState(false),
     [tab, setTab] = useState("Menu");
-  const menu = r?.menu.filter((x) => !veg || x.veg) || [];
+  const [params] = useSearchParams();
+  const target = params.get("dish"),
+    pickup = params.get("pickup");
+  const cartUrl =
+    pickup && cart[0]?.restaurant_id === id
+      ? "/cart?pickup=" + encodeURIComponent(pickup)
+      : "/cart";
+  const menu =
+    r?.menu.filter(
+      (x) =>
+        eligible(x, healthy, pack) &&
+        (!veg || (x.veg === true && x.available === true)),
+    ) || [];
+  if (target)
+    menu.sort((a, b) => Number(b.id === target) - Number(a.id === target));
   return (
     <>
       <Back />
@@ -391,11 +501,35 @@ export function Restaurant() {
                     : "Closed"}
                 </div>
               </div>
-              <div className="cover">
-                <Food id={r.image} />
-                <Fav id={r.id} />
-              </div>
+              {r.image && (
+                <div className="cover">
+                  <Food id={r.image} />
+                  <Fav id={r.id} />
+                </div>
+              )}
             </div>
+            <Info r={r} />
+            <Filters />
+            <div className="tools menu-tools">
+              <StartGroup id={id} />
+              <BasketLink />
+            </div>
+            {pickup && (
+              <p className="collection-notice">
+                Quick pickup · Add your dishes and use View cart to confirm the
+                time. Your slot is reserved when you place the order.
+              </p>
+            )}
+            {target &&
+              params.has("lunch") &&
+              !menu.some(
+                (d) => d.id === target && d.available && d.price < 150,
+              ) && (
+                <p className="collection-notice">
+                  This dish is no longer available under ₹150. Check the current
+                  menu below.
+                </p>
+              )}
             <div className="tabs">
               {["Menu", "Reviews"].map((x) => (
                 <button
@@ -406,21 +540,23 @@ export function Restaurant() {
                   {x}
                 </button>
               ))}
-              {tab === "Menu" && (
-                <label className="ml-auto flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={veg}
-                    onChange={() => setVeg(!veg)}
-                  />
-                  Veg only
-                </label>
+              {tab === "Menu" && veg && (
+                <span className="veg-caption">
+                  <Leaf size={15} />
+                  Vegetarian only
+                </span>
               )}
             </div>
             {tab === "Menu" ? (
               menu.length ? (
                 menu.map((x) => (
-                  <div className="dish" key={x.id}>
+                  <div
+                    className={
+                      "dish" +
+                      (x.id === target && x.available ? " featured-dish" : "")
+                    }
+                    key={x.id}
+                  >
                     <div>
                       <span className={x.veg ? "veg" : "nonveg"}>
                         {x.veg ? "Veg" : "Non-veg"}
@@ -428,6 +564,8 @@ export function Restaurant() {
                       <h3>{x.name}</h3>
                       <b>{money(x.price)}</b>
                       <p>{x.description}</p>
+                      <Facts x={x} />
+                      {r.is_open && x.available && <Combine item={x.id} />}
                     </div>
                     <div className="thumb">
                       <Food id={x.image} />
@@ -441,7 +579,11 @@ export function Restaurant() {
                 ))
               ) : (
                 <Empty
-                  title="No items available"
+                  title={
+                    veg
+                      ? "No vegetarian dishes available"
+                      : "No items available"
+                  }
                   action="Explore restaurants"
                 />
               )
@@ -460,7 +602,7 @@ export function Restaurant() {
               />
             )}
             {count > 0 && (
-              <Link className="primary cartbar" to="/cart">
+              <Link className="primary cartbar" to={cartUrl}>
                 <ShoppingBag size={19} />
                 {count} items ·{" "}
                 {money(cart.reduce((a, x) => a + x.quantity * x.price, 0))}
@@ -474,15 +616,28 @@ export function Restaurant() {
     </>
   );
 }
-function Bill({ subtotal, tax, delivery_fee, total }) {
+function Bill({
+  discount = 0,
+  subtotal,
+  tax,
+  delivery_fee,
+  total,
+  fulfillment,
+}) {
   return (
     <div className="bill">
       <h3>Bill details</h3>
       <div>
-        Item total<b>{money(subtotal)}</b>
+        Item total<b>{money(subtotal + discount)}</b>
       </div>
+      {discount > 0 && (
+        <div>
+          Discount<b>−{money(discount)}</b>
+        </div>
+      )}
       <div>
-        Delivery fee<b>{delivery_fee ? money(delivery_fee) : "Free"}</b>
+        {fulfillment === "PICKUP" ? "Restaurant pickup" : "Delivery fee"}
+        <b>{delivery_fee ? money(delivery_fee) : "Free"}</b>
       </div>
       <div>
         Taxes (5%)<b>{money(tax)}</b>
@@ -494,8 +649,25 @@ function Bill({ subtotal, tax, delivery_fee, total }) {
   );
 }
 export function Checkout() {
-  const { cart, user, place, setModal, run, busy } = useApp(),
+  const { cart, user, place, setModal, run, busy, catalog } = useApp(),
     nav = useNavigate();
+  const [params] = useSearchParams();
+  const [pickup, change] = useState(params.has("pickup")),
+    [slot, choose] = useState(params.get("pickup") || "");
+  const q = useApi(
+    "/restaurants/" + cart[0]?.restaurant_id + "/pickup-slots",
+    10000,
+    cart.length > 0 && pickup,
+  );
+  const [scheduled, schedule] = useState(false),
+    [deliverySlot, selectDelivery] = useState("");
+  const deliveryQuery = useApi(
+    "/restaurants/" + cart[0]?.restaurant_id + "/delivery-slots",
+    10000,
+    cart.length > 0 && !pickup && scheduled,
+  );
+  const [gift, setGift] = useState(null);
+  const discount = useDiscount(cart, pickup);
   if (!cart.length)
     return (
       <Empty
@@ -505,20 +677,29 @@ export function Checkout() {
     );
   const sub = cart.reduce((a, x) => a + x.price * x.quantity, 0),
     tax = Math.round(sub * 5) / 100,
-    fee = sub >= 499 ? 0 : 35;
+    fee = pickup || sub >= 499 ? 0 : 35;
   async function checkout() {
     run(async () => {
       const body = {
+        ...(!pickup && gift ? { gift } : {}),
+        ...discount.request,
         restaurant_id: cart[0].restaurant_id,
         items: cart.map(({ item_id, quantity }) => ({ item_id, quantity })),
-        delivery_address: place,
+        ...(pickup ? { pickup_slot_id: slot } : { delivery_address: place }),
+        ...(!pickup && scheduled ? { delivery_slot_id: deliverySlot } : {}),
       };
       const key = "checkout:" + user.id + JSON.stringify(body);
       const token = sessionStorage.getItem(key) || crypto.randomUUID();
       sessionStorage.setItem(key, token);
-      const { data } = await api.post("/orders", body, {
-        headers: { "Idempotency-Key": token },
-      });
+      const { data } = await api
+        .post("/orders", body, {
+          headers: { "Idempotency-Key": token },
+        })
+        .catch((e) => {
+          if (pickup) q.refetch();
+          else if (scheduled) deliveryQuery.refetch();
+          throw e;
+        });
       localStorage.lastKitchen = data.restaurant_id;
       sessionStorage.removeItem(key);
       nav("/orders/" + data.id);
@@ -527,7 +708,11 @@ export function Checkout() {
   return (
     <>
       <Back
-        to={"/restaurants/" + cart[0].restaurant_id}
+        to={
+          "/restaurants/" +
+          cart[0].restaurant_id +
+          (pickup && slot ? "?pickup=" + encodeURIComponent(slot) : "")
+        }
         label="Add more items"
       />
       <h1>Your cart</h1>
@@ -544,27 +729,71 @@ export function Checkout() {
               </div>
             ))}
           </div>
-          <div className="panel">
-            <div className="between">
-              <h3>Deliver to</h3>
-              <button className="textbtn" onClick={() => setModal("place")}>
-                Change
-              </button>
+          <PickupChoice
+            address={
+              catalog.data?.find((r) => r.id === cart[0].restaurant_id)?.address
+            }
+            pickup={pickup}
+            change={change}
+            slot={slot}
+            choose={choose}
+            q={q}
+          >
+            <div>
+              <div className="between">
+                <h3>Deliver to</h3>
+                <button className="textbtn" onClick={() => setModal("place")}>
+                  Change
+                </button>
+              </div>
+              <p>{place.address}, Bengaluru</p>
             </div>
-            <p>{place.address}, Bengaluru</p>
-          </div>
+            <DeliveryTime
+              q={deliveryQuery}
+              scheduled={scheduled}
+              schedule={schedule}
+              slot={deliverySlot}
+              select={selectDelivery}
+            />
+            <GiftFields value={gift} set={setGift} />
+          </PickupChoice>
         </div>
         <div className="panel stack">
+          <Offers
+            model={discount}
+            restaurant={cart[0].restaurant_id}
+            fee={fee}
+          />
           <Bill
+            fulfillment={pickup ? "PICKUP" : "DELIVERY"}
             subtotal={sub}
             tax={tax}
             delivery_fee={fee}
             total={sub + fee + tax}
+            {...(discount.price || {})}
           />
-          <button disabled={busy} className="primary" onClick={checkout}>
+          <button
+            disabled={
+              busy ||
+              (!pickup && gift && !gift.recipient.trim()) ||
+              discount.blocked ||
+              (pickup &&
+                !q.data?.some((s) => s.id === slot && s.remaining > 0)) ||
+              (!pickup &&
+                scheduled &&
+                (deliveryQuery.isError ||
+                  !deliveryQuery.data?.some(
+                    (s) => s.id === deliverySlot && s.remaining > 0,
+                  )))
+            }
+            className="primary"
+            onClick={checkout}
+          >
             Place order <ArrowRight size={17} />
           </button>
-          <p className="small">Confirm your mock payment on the next screen.</p>
+          <p className="small">
+            Choose a test card on the next screen. No real money moves.
+          </p>
         </div>
       </div>
     </>
@@ -579,17 +808,27 @@ export function Orders() {
       <Status q={q}>
         {q.data?.length ? (
           q.data.map((o) => (
-            <Link className="panel order-row" to={"/orders/" + o.id} key={o.id}>
-              <Food id={o.image} />
-              <div className="flex-1">
-                <h3>{o.restaurant}</h3>
-                <p>
-                  {new Date(o.created_at).toLocaleString()} · {money(o.total)}
-                </p>
+            <article className="panel order-row" key={o.id}>
+              <Link className="order-open" to={"/orders/" + o.id}>
+                <Food id={o.image} />
+                <div className="flex-1">
+                  <h3>{o.restaurant}</h3>
+                  <p>
+                    {new Date(o.created_at).toLocaleString()} · {money(o.total)}
+                  </p>
+                  {o.pickup_time && <p>Pickup · {formatTime(o.pickup_time)}</p>}
+                  <WindowLabel order={o} />
+                </div>
+                <OrderTag o={o} />
+                <ChevronRight size={19} />
+              </Link>
+              <div className="order-actions">
+                <OrderAgain order={o} />
+                <Link className="textbtn" to={"/orders/" + o.id + "?help=1"}>
+                  Get help
+                </Link>
               </div>
-              <Tag status={o.status} />
-              <ChevronRight size={19} />
-            </Link>
+            </article>
           ))
         ) : (
           <Empty title="No orders yet" />
@@ -620,7 +859,10 @@ function Help({ id }) {
     if (!q.trim()) return;
     run(async () => {
       const r = await api.post("/support/ask", { order_id: id, question: q });
-      update((v) => [...v, { q, a: r.data.answer }]);
+      update((v) => [
+        ...v,
+        { q, a: r.data.answer, issue: r.data.suggested_issue },
+      ]);
       set("");
     });
   }
@@ -665,15 +907,69 @@ function Help({ id }) {
           <Send size={17} />
         </button>
       </form>
+      <OrderTickets id={id} initial={log.at(-1)?.issue} />
     </div>
+  );
+}
+function TestPayment({ order }) {
+  const { busy, run, config, notify } = useApp();
+  const [card, setCard] = useState("SUCCESS");
+  const failed = order.payment_status === "FAILED",
+    pending = order.payment_status === "PROCESSING";
+  function pay() {
+    run(async () => {
+      const { data } = await api.post("/payments/test/" + order.id, { card });
+      notify(
+        data.payment_status === "SUCCEEDED"
+          ? "Test payment confirmed"
+          : data.payment_status === "FAILED"
+            ? "Test card declined"
+            : "Payment processing",
+      );
+    });
+  }
+  return (
+    <section className="panel stack">
+      <div className="between">
+        <h2>Test payment</h2>
+        <span className="sandbox">
+          {config?.payment_mode === "STRIPE_TEST"
+            ? "Stripe test mode"
+            : "Local simulator"}
+        </span>
+      </div>
+      <p>No real money will be charged.</p>
+      {failed && (
+        <div role="alert" className="failure">
+          Payment failed. Choose the approved test card and retry this order.
+        </div>
+      )}
+      {!pending && (
+        <label className="field">
+          Test card
+          <select value={card} onChange={(e) => setCard(e.target.value)}>
+            <option value="SUCCESS">Approved · Visa 4242</option>
+            <option value="DECLINE">Declined · Visa 0002</option>
+          </select>
+        </label>
+      )}
+      <button disabled={busy} className="primary" onClick={pay}>
+        <ShieldCheck size={18} />
+        {pending
+          ? "Check payment"
+          : (failed ? "Retry " : "Pay ") + money(order.total)}
+      </button>
+    </section>
   );
 }
 export function Order() {
   const { id } = useParams(),
-    q = useApi("/orders/" + id),
+    q = useApi("/orders/" + id, (query) =>
+      query.state.data?.refund_status === "PENDING" ? 1500 : false,
+    ),
     { run, busy } = useApp(),
-    [snapshot, live] = useStream(id),
-    o = q.data && { ...q.data, ...snapshot };
+    live = useStream(id),
+    o = q.data;
   const done = ["DELIVERED", "CANCELLED"].includes(o?.status);
   function act(path, body, msg) {
     run(async () => {
@@ -689,28 +985,39 @@ export function Order() {
           <>
             <div className="between">
               <h1>{o.restaurant}</h1>
-              <Tag status={o.status} />
+              <OrderTag o={o} />
             </div>
             <p>Order #{o.id.slice(0, 8)}</p>
+            <Gift order={o} />
+            {o.batch_id && (
+              <Link className="textbtn" to={"/combined/" + o.batch_id}>
+                View combined checkout
+              </Link>
+            )}
+            <WindowLabel order={o} details />
             <div className="columns">
               <div className="stack">
-                {o.payment_status === "PENDING" ? (
-                  <div className="panel stack">
-                    <h2>Complete payment</h2>
+                {!done &&
+                ["PENDING", "FAILED", "PROCESSING"].includes(
+                  o.payment_status,
+                ) ? (
+                  <TestPayment order={o} />
+                ) : o.dispatch_waiting && !done ? (
+                  <section className="panel stack">
+                    <h2>
+                      {o.status === "READY"
+                        ? "Ready for scheduled dispatch"
+                        : o.status === "ACCEPTED"
+                          ? "Restaurant confirmed"
+                          : "Waiting for restaurant confirmation"}
+                    </h2>
                     <p>
-                      This is a mock payment. No real money will be charged.
+                      Live tracking will appear here when rider matching begins.
+                      You can cancel before then.
                     </p>
-                    <button
-                      disabled={busy}
-                      className="primary"
-                      onClick={() =>
-                        act("/payments/mock/" + id, {}, "Payment confirmed")
-                      }
-                    >
-                      <ShieldCheck size={18} />
-                      Pay {money(o.total)}
-                    </button>
-                  </div>
+                  </section>
+                ) : o.pickup_time && !done ? (
+                  <PickupDetails o={o} />
                 ) : (
                   !done && (
                     <div className="panel stack">
@@ -746,11 +1053,11 @@ export function Order() {
                   {o.history.map((h) => (
                     <div className="stage" key={h.status}>
                       <CheckCircle2 size={17} />
-                      {title(h.status)}
+                      {orderStage(o, h.status)}
                       <small>{new Date(h.at).toLocaleTimeString()}</small>
                     </div>
                   ))}
-                  {o.status === "PLACED" && (
+                  {(o.status === "PLACED" || o.dispatch_waiting) && (
                     <button
                       className="textbtn mt-3"
                       disabled={busy}
@@ -796,10 +1103,15 @@ export function Order() {
                     <button className="primary">Post review</button>
                   </form>
                 )}
-                <Help id={id} />
+                <Help key={id} id={id} />
               </div>
               <div className="panel">
                 <h3>Order details</h3>
+                {o.pickup_time && (
+                  <p className="pickup-time">
+                    Pickup · {formatTime(o.pickup_time)}
+                  </p>
+                )}
                 <p>{o.address}</p>
                 <Items o={o} />
                 <hr />
@@ -808,6 +1120,29 @@ export function Order() {
                   Payment
                   <Tag status={o.payment_status} />
                 </div>
+                <div
+                  className="between mt-3"
+                  data-testid="refund-status"
+                  aria-live="polite"
+                >
+                  Refund
+                  {o.refund_status === "NONE" ? (
+                    <span className="small muted">No refund</span>
+                  ) : (
+                    <Tag status={o.refund_status} />
+                  )}
+                </div>
+                {o.refund_status !== "NONE" && (
+                  <p className="small mt-3">
+                    {o.refund_status === "SUCCEEDED"
+                      ? "Full refund of " + money(o.total) + " completed."
+                      : o.refund_status === "FAILED"
+                        ? "Refund failed. Contact support for help."
+                        : "Processing your full refund of " +
+                          money(o.total) +
+                          "."}
+                  </p>
+                )}
               </div>
             </div>
           </>

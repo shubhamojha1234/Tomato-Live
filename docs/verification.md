@@ -1,3 +1,5 @@
+See [scheduled delivery](scheduled-delivery.md#verification), [storefront](storefront.md) and [checkout, order support and pickup](sprint.md) for the later test runs. This report describes the original baseline.
+
 # Verification and handoff
 
 ## Evidence

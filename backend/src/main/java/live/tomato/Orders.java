@@ -4,11 +4,13 @@ import static live.tomato.Problem.*;
 import static live.tomato.Security.*;
 
 import com.fasterxml.jackson.annotation.JsonAlias;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.*;
 import jakarta.validation.*;
 import jakarta.validation.constraints.*;
 import java.math.*;
 import java.security.*;
+import java.sql.Timestamp;
 import java.util.*;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,11 +26,21 @@ class OrderStore {
 
   static final String SUMMARY =
       """
-select o.id,o.customer_id,o.restaurant_id,o.status,o.created_at,o.updated_at,o.subtotal,o.delivery_fee,o.tax,o.total,
+select o.id,o.gift_recipient,o.gift_note,o.discount,o.pass_id,o.credit_id,o.promo_id,o.batch_id,o.customer_id,o.restaurant_id,o.status,o.created_at,o.updated_at,o.subtotal,o.delivery_fee,o.tax,o.total,
+o.pickup_slot_id,s.starts_at pickup_time,case when s.id is not null then 'PICKUP'
+when w.id is not null then 'SCHEDULED_DELIVERY' else 'DELIVERY' end fulfillment,
+o.delivery_slot_id,w.starts_at delivery_start,w.ends_at delivery_end,o.dispatch_at,
+coalesce(o.status in ('PLACED','ACCEPTED','READY') and o.dispatch_at>clock_timestamp(),false) dispatch_waiting,
 o.address,o.lat,o.lng,u.name restaurant,r.image,r.prep_minutes,a.address pickup_address,a.lat pickup_lat,a.lng pickup_lng,
 d.rider_id,d.assigned_at,d.earnings,ru.name rider_name,
-(select status from payments where order_id=o.id order by created_at desc limit 1) payment_status
+coalesce(pa.state,legacy.status) payment_status,pa.provider payment_provider,
+coalesce(rf.state,case when legacy.status='REFUNDED' then 'SUCCEEDED' else 'NONE' end) refund_status
 from orders o join restaurants r on o.restaurant_id=r.id join users u on u.id=r.id
+left join lateral (select status from payments where order_id=o.id order by created_at desc limit 1) legacy on true
+left join lateral (select state,provider from payment_attempts where order_id=o.id order by created_at desc limit 1) pa on true
+left join pickup_slots s on s.id=o.pickup_slot_id
+left join delivery_slots w on w.id=o.delivery_slot_id
+left join order_refunds rf on rf.order_id=o.id
 join restaurant_addresses a on a.restaurant_id=r.id left join deliveries d on d.order_id=o.id left join users ru on ru.id=d.rider_id
 """;
 
@@ -74,8 +86,12 @@ join restaurant_addresses a on a.restaurant_id=r.id left join deliveries d on d.
 
   void schedule(String id) {
     db.run(
-        "insert into dispatch_events(order_id) values(?) on conflict(order_id) do update set"
-            + " due=clock_timestamp(),attempts=0",
+        """
+        insert into dispatch_events(order_id,due)
+        select id,greatest(clock_timestamp(),dispatch_at) from orders
+        where id=? and pickup_slot_id is null and status='READY'
+        on conflict(order_id) do update set due=excluded.due,attempts=0
+        """,
         id);
   }
 }
@@ -87,8 +103,18 @@ class Orders {
   final OrderStore store;
   final ObjectMapper json;
   final OrderTools tools;
+  final Benefits benefits;
+  final SpecialOrders specials;
 
-  Orders(Db db, OrderStore store, ObjectMapper json, OrderTools tools) {
+  Orders(
+      Db db,
+      OrderStore store,
+      ObjectMapper json,
+      OrderTools tools,
+      Benefits benefits,
+      SpecialOrders specials) {
+    this.specials = specials;
+    this.benefits = benefits;
     this.tools = tools;
     this.db = db;
     this.store = store;
@@ -99,12 +125,18 @@ class Orders {
       @JsonAlias({"menu_item_id", "id"}) @NotBlank String item_id,
       @JsonAlias("qty") @Min(1) @Max(50) int quantity) {}
 
+  record Gift(@NotBlank @Size(max = 80) String recipient, @Size(max = 240) String note) {}
+
   record Create(
       @NotBlank @JsonAlias("restaurantId") String restaurant_id,
       @Size(max = 100) List<@Valid @NotNull Line> items,
       @JsonAlias({"delivery_location", "delivery", "destination"}) @Valid Point dropoff,
       JsonNode delivery_address,
-      @Size(max = 240) String address) {}
+      @Size(max = 240) String address,
+      @JsonInclude(JsonInclude.Include.NON_NULL) @Size(min = 1, max = 64) String pickup_slot_id,
+      @JsonInclude(JsonInclude.Include.NON_NULL) @Size(min = 1, max = 64) String delivery_slot_id,
+      @JsonInclude(JsonInclude.Include.NON_NULL) @Valid Benefits.Use benefits,
+      @JsonInclude(JsonInclude.Include.NON_NULL) @Valid Gift gift) {}
 
   record Transition(@NotBlank @JsonAlias("new_status") String status) {}
 
@@ -112,6 +144,10 @@ class Orders {
   @Transactional(rollbackFor = Exception.class)
   Map<String, Object> create(
       @RequestHeader("Idempotency-Key") String key, @Valid @RequestBody Create c) throws Exception {
+    return place(key, c, true);
+  }
+
+  Map<String, Object> place(String key, Create c, boolean clearCart) throws Exception {
     allow("CUSTOMER");
     require(!key.isBlank() && key.length() <= 150, 400, "Invalid Idempotency-Key");
     String digest =
@@ -131,8 +167,8 @@ class Orders {
     }
     var kitchen =
         db.one(
-            "select r.is_open,r.listed,a.lat,a.lng from restaurants r join restaurant_addresses a"
-                + " on a.restaurant_id=r.id where r.id=? for share of r",
+            "select taking_orders(r) is_open,r.listed,a.lat,a.lng,a.address from restaurants r join"
+                + " restaurant_addresses a on a.restaurant_id=r.id where r.id=? for share of r",
             c.restaurant_id);
     require((boolean) kitchen.get("is_open"), 409, "Restaurant closed");
     var lines = c.items;
@@ -146,6 +182,7 @@ class Orders {
                       c.restaurant_id),
                   1));
     require(lines != null && !lines.isEmpty(), 400, "Select at least one menu item");
+    MenuOptions.stock(db, c.restaurant_id, lines);
     var items = new LinkedHashMap<String, Map<String, Object>>();
     BigDecimal subtotal = BigDecimal.ZERO;
     for (Line line : lines) {
@@ -161,13 +198,21 @@ class Orders {
           subtotal.add(
               ((BigDecimal) item.get("price")).multiply(BigDecimal.valueOf(line.quantity)));
     }
-    var tax = subtotal.multiply(new BigDecimal("0.05")).setScale(2, RoundingMode.HALF_UP);
-    var fee =
-        subtotal.compareTo(BigDecimal.valueOf(499)) >= 0 ? BigDecimal.ZERO : BigDecimal.valueOf(35);
-    var total = subtotal.add(tax).add(fee);
+
+    boolean pickup = c.pickup_slot_id != null;
+    require(!pickup || c.delivery_slot_id == null, 400, "Choose either delivery or pickup.");
+    if (pickup) SlotBookings.PICKUP.reserve(db, c.restaurant_id, c.pickup_slot_id);
+    var price = benefits.price(c.restaurant_id, subtotal, pickup, c.benefits);
+    subtotal = price.subtotal();
+    var tax = price.tax();
+    var fee = price.delivery_fee();
+    var total = price.total();
     Point p = c.dropoff;
     String address = c.address;
-    if (c.delivery_address != null) {
+    if (pickup) {
+      p = new Point((Double) kitchen.get("lat"), (Double) kitchen.get("lng"));
+      address = (String) kitchen.get("address");
+    } else if (c.delivery_address != null) {
       var a = c.delivery_address;
       if (a.isTextual()) address = a.asText();
       else {
@@ -194,11 +239,19 @@ class Orders {
             && (address == null || address.length() <= 240),
         400,
         "Invalid destination");
+    Timestamp dispatchAt = null;
+    if (c.delivery_slot_id != null) {
+      var start = SlotBookings.DELIVERY.reserve(db, c.restaurant_id, c.delivery_slot_id);
+      int lead =
+          tools.dispatchLeadMinutes(
+              (double) kitchen.get("lat"), (double) kitchen.get("lng"), p.lat(), p.lng());
+      dispatchAt = Timestamp.from(start.minusSeconds(lead * 60L));
+    }
     var id =
         db.str(
             "insert into"
-                + " orders(customer_id,restaurant_id,status,subtotal,tax,delivery_fee,total,address,lat,lng)"
-                + " values(?,?,'PLACED',?,?,?,?,?,?,?) returning id",
+                + " orders(customer_id,restaurant_id,status,subtotal,tax,delivery_fee,total,address,lat,lng,pickup_slot_id,delivery_slot_id,dispatch_at)"
+                + " values(?,?,'PLACED',?,?,?,?,?,?,?,?,?,?) returning id",
             me(),
             c.restaurant_id,
             subtotal,
@@ -207,7 +260,26 @@ class Orders {
             total,
             Objects.requireNonNullElse(address, "Delivery pin"),
             p.lat(),
-            p.lng());
+            p.lng(),
+            c.pickup_slot_id,
+            c.delivery_slot_id,
+            dispatchAt);
+    if (c.gift != null) {
+      require(!pickup, 400, "Choose delivery for gifts");
+      db.run(
+          "update orders set gift_recipient=?,gift_note=? where id=?",
+          c.gift.recipient.strip(),
+          c.gift.note,
+          id);
+    }
+    if (c.benefits != null)
+      db.run(
+          "update orders set discount=?,promo_id=?,pass_id=?,credit_id=? where id=?",
+          price.discount(),
+          price.promo(),
+          price.pass(),
+          price.credit(),
+          id);
     for (var l : lines)
       db.run(
           "insert into order_items values(?,?,?,?,?)",
@@ -220,7 +292,8 @@ class Orders {
     db.run("insert into payments(order_id,amount,status) values(?,?,'PENDING')", id, total);
     store.history(id, "PLACED");
     db.serialize("cart:" + me());
-    db.run("delete from carts where customer_id=? and restaurant_id=?", me(), c.restaurant_id);
+    if (clearCart)
+      db.run("delete from carts where customer_id=? and restaurant_id=?", me(), c.restaurant_id);
     return store.details(id);
   }
 
@@ -252,12 +325,20 @@ class Orders {
         page * 100);
   }
 
+  static boolean customerCanCancel(Map<String, Object> o) {
+    return !"PROCESSING".equals(o.get("payment_status"))
+        && ("PLACED".equals(o.get("status"))
+            || Boolean.TRUE.equals(o.get("dispatch_waiting"))
+                && Set.of("ACCEPTED", "READY").contains(o.get("status")));
+  }
+
   @PostMapping("/{id}/status")
   @Transactional
   Map<String, Object> status(@PathVariable String id, @Valid @RequestBody Transition t) {
     var o = store.lock(id);
     store.authorize(o);
     String prev = o.get("status").toString(), next = t.status;
+    boolean pickup = o.get("pickup_slot_id") != null;
     boolean valid =
         switch (next) {
           case "ACCEPTED" -> {
@@ -270,23 +351,42 @@ class Orders {
           }
           case "PICKED_UP" -> {
             allow("RIDER");
-            yield prev.equals("READY") && me().equals(o.get("rider_id"));
+            yield !pickup && prev.equals("READY") && me().equals(o.get("rider_id"));
           }
           case "DELIVERED" -> {
+            if (pickup) {
+              allow("RESTAURANT");
+              yield prev.equals("READY");
+            }
             allow("RIDER");
             yield prev.equals("PICKED_UP");
           }
           case "CANCELLED" -> {
             allow("CUSTOMER", "RESTAURANT", "ADMIN");
-            yield prev.equals("PLACED")
-                || (!role().equals("CUSTOMER") && Set.of("ACCEPTED", "READY").contains(prev));
+            require(
+                !"PROCESSING".equals(o.get("payment_status")),
+                409,
+                "Wait for payment confirmation before cancelling");
+            yield role().equals("CUSTOMER")
+                ? customerCanCancel(o)
+                : Set.of("PLACED", "ACCEPTED", "READY").contains(prev);
           }
           default -> false;
         };
     require(valid, 409, "Illegal order transition or unpaid order");
     db.run("update orders set status=?,updated_at=clock_timestamp() where id=?", next, id);
     store.history(id, next);
-    if (next.equals("READY")) store.schedule(id);
+    if (next.equals("DELIVERED"))
+      db.run(
+          "insert into late_credits select o.id,o.customer_id from orders o join delivery_slots w"
+              + " on w.id=o.delivery_slot_id where o.id=? and o.updated_at>w.ends_at on conflict do"
+              + " nothing",
+          id);
+    if (next.equals("CANCELLED")) {
+      MenuOptions.restore(db, id);
+      specials.onCancellation(id);
+    }
+    if (next.equals("READY") && !pickup) store.schedule(id);
     if (Set.of("CANCELLED", "DELIVERED").contains(next)) {
       db.run("delete from dispatch_events where order_id=?", id);
       store.release(id, "CANCELLED");
@@ -297,7 +397,14 @@ class Orders {
             next.equals("DELIVERED") ? 45 : 0,
             id);
       }
-      if (next.equals("CANCELLED"))
+      if (next.equals("CANCELLED")
+          && "SUCCEEDED".equals(o.get("payment_status"))
+          && o.get("payment_provider") != null)
+        db.run(
+            "insert into order_refunds(order_id,attempt_id) select order_id,id from"
+                + " payment_attempts where order_id=? and state='SUCCEEDED'",
+            id);
+      else if (next.equals("CANCELLED"))
         db.run(
             "insert into payments(order_id,amount,status) values(?,?,?)",
             id,

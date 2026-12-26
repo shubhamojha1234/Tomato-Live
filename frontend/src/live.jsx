@@ -1,12 +1,12 @@
 import React, { useEffect, useState, useRef } from "react";
-import { session } from "./base";
+import { cache, session } from "./base";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 export function useStream(id) {
-  const [snapshot, change] = useState(null),
-    [live, online] = useState(false);
+  const [live, online] = useState(false);
   useEffect(() => {
     const ctrl = new AbortController();
+    const key = ["/orders/" + id, session()?.id];
     let timer,
       last = "";
     async function subscribe() {
@@ -39,7 +39,10 @@ export function useStream(id) {
             if (!data) continue;
             const order = JSON.parse(data.slice(5));
             last = lines.find((line) => line.startsWith("id:"))?.slice(3) || "";
-            change(order);
+            if (!ctrl.signal.aborted)
+              cache.setQueryData(key, (old) =>
+                old ? { ...old, ...order } : undefined,
+              );
             online(true);
             if (["CANCELLED", "DELIVERED"].includes(order.status)) {
               reader.cancel();
@@ -55,14 +58,13 @@ export function useStream(id) {
       }
       if (!ctrl.signal.aborted) timer = setTimeout(subscribe, 1500);
     }
-    change(null);
     subscribe();
     return () => {
       ctrl.abort();
       clearTimeout(timer);
     };
   }, [id]);
-  return [snapshot?.id === id ? snapshot : null, live];
+  return live;
 }
 export function LiveMap({ order: o }) {
   const ref = useRef(),

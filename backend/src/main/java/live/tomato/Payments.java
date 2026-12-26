@@ -51,6 +51,9 @@ class SignedProvider {
 
 @Service
 class Webhook {
+  @org.springframework.beans.factory.annotation.Value("${STRIPE_TEST_SECRET_KEY:}")
+  String stripeKey;
+
   final OrderStore orders;
   final Db db;
   final ObjectMapper json;
@@ -65,6 +68,7 @@ class Webhook {
 
   @Transactional
   Map<String, Object> receive(String header, byte[] raw) {
+    require(stripeKey.isBlank(), 404, "Legacy checkout disabled in Stripe test mode");
     provider.verify(header, raw);
     JsonNode event;
     try {

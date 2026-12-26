@@ -1,3 +1,8 @@
+import { Options } from "./options";
+import { Promotions } from "./benefits";
+import { ShopTools, RiderTools, RiderHelp, RiderInbox } from "./partners";
+import { Dining } from "./dining";
+import { Gift } from "./special";
 import React, { useState, useEffect } from "react";
 import { Edit3, Navigation, Plus, Trash2 } from "lucide-react";
 import {
@@ -6,7 +11,6 @@ import {
   useApp,
   message,
   Status,
-  Tag,
   Modal,
   Food,
   Field,
@@ -14,6 +18,9 @@ import {
   money,
   title,
 } from "./base";
+import { KitchenSlots, OrderTag, formatTime } from "./pickup";
+import { WindowLabel } from "./delivery";
+import { SupportInbox } from "./tickets";
 import { Items } from "./shop";
 function Metrics({ data }) {
   return (
@@ -33,7 +40,11 @@ function Ticket({ o, rider = false }) {
   const q = useApi("/orders/" + o.id, false, show);
   const next = rider
     ? { READY: "PICKED_UP", PICKED_UP: "DELIVERED" }[o.status]
-    : { PLACED: "ACCEPTED", ACCEPTED: "READY" }[o.status];
+    : {
+        PLACED: "ACCEPTED",
+        ACCEPTED: "READY",
+        READY: o.pickup_time ? "DELIVERED" : null,
+      }[o.status];
   function step(status) {
     run(
       () => api.post("/orders/" + o.id + "/status", { status }),
@@ -48,17 +59,29 @@ function Ticket({ o, rider = false }) {
         <b>
           #{o.id.slice(0, 8)} · {money(o.total)}
         </b>
-        <Tag status={o.status} />
+        <OrderTag o={o} />
       </div>
       <div>
         <h3>{o.restaurant}</h3>
         <p>{new Date(o.created_at).toLocaleString()}</p>
-        <p>Deliver to {o.address}</p>
+        <Gift order={o} />
+        <WindowLabel order={o} details />
+        {o.pickup_time ? (
+          <p className="pickup-time">Pickup · {formatTime(o.pickup_time)}</p>
+        ) : (
+          <p>Deliver to {o.address}</p>
+        )}
         {rider && <p>Pickup at {o.pickup_address}</p>}
       </div>
       <p>
         Payment {title(o.payment_status)} ·{" "}
-        {o.rider_name || "No assigned rider"}
+        {o.refund_status !== "NONE" &&
+          "Refund " + title(o.refund_status) + " · "}
+        {o.pickup_time
+          ? "Customer pickup"
+          : o.dispatch_waiting
+            ? "Dispatch scheduled"
+            : o.rider_name || "No assigned rider"}
       </p>
       <button className="textbtn" onClick={() => toggle(!show)}>
         {show ? "Hide" : "View"} order details
@@ -68,6 +91,7 @@ function Ticket({ o, rider = false }) {
           <div>{q.data && <Items o={q.data} />}</div>
         </Status>
       )}
+      {rider && next && <RiderHelp id={o.id} />}
       {rider && next && (
         <a
           className="pill"
@@ -92,9 +116,9 @@ function Ticket({ o, rider = false }) {
             {
               {
                 ACCEPTED: "Accept order",
-                READY: "Mark ready",
+                READY: o.pickup_time ? "Ready for pickup" : "Mark ready",
                 PICKED_UP: "Mark picked up",
-                DELIVERED: "Mark delivered",
+                DELIVERED: o.pickup_time ? "Mark collected" : "Mark delivered",
               }[next]
             }
           </button>
@@ -299,17 +323,24 @@ export function Kitchen() {
     [edit, open] = useState();
   return (
     <div className="dashboard">
-      <div className="between">
+      <div className="between flex-wrap">
         <h1>{user.name}</h1>
-        <button className="pill" onClick={() => set(!tab)}>
-          {tab ? "Manage orders" : "Manage menu"}
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <Dining kitchen />
+          <ShopTools />
+          <Promotions />
+          <KitchenSlots delivery />
+          <KitchenSlots />
+          <button className="pill" onClick={() => set(!tab)}>
+            {tab ? "Manage orders" : "Manage menu"}
+          </button>
+        </div>
       </div>
       <Status q={perf}>
         <Metrics
           data={{
             orders: perf.data?.orders,
-            delivered: perf.data?.completed,
+            completed: perf.data?.completed,
             sales: money(perf.data?.sales || 0),
           }}
         />
@@ -318,7 +349,8 @@ export function Kitchen() {
         <Board />
       ) : (
         <Status q={q}>
-          <div className="between mb-5">
+          <div className="between flex-wrap mb-5">
+            <Options profile item={q.data} />
             <button
               className="pill"
               onClick={() => open({ item: q.data, kitchen: true })}
@@ -335,6 +367,9 @@ export function Kitchen() {
               <Food id={x.image} />
               <div className="flex-1">
                 <b>{x.name}</b>
+                <div>
+                  <Options item={x} />
+                </div>
                 <p>
                   {money(x.price)} · {x.available ? "Available" : "Unavailable"}
                 </p>
@@ -384,6 +419,7 @@ function Offer({ offer: o, path }) {
       <p>
         {o.pickup_address} → {o.address}
       </p>
+      <WindowLabel order={o} />
       <p>
         {Math.round(o.distance_m)} m to pickup {o.surge ? " · High demand" : ""}
       </p>
@@ -475,6 +511,7 @@ export function Rider() {
           {online ? "Go offline" : "Go online"}
         </button>
       </div>
+      <RiderTools />
       <Metrics
         data={{
           availability: online ? "Online" : "Offline",
@@ -561,6 +598,8 @@ export function Admin() {
       <p>Live dispatch and payment metrics</p>
       <Status q={q}>
         <Metrics data={stats} />
+        <RiderInbox />
+        <SupportInbox />
         <div className="board admin">
           {Object.entries({ payments, delays, restaurants, riders }).map(
             ([k, rows]) => (

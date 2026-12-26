@@ -14,7 +14,11 @@ for key in ["DATABASE_PASSWORD", "RABBITMQ_PASSWORD", "JWT_SECRET", "DEMO_PASSWO
     values[key] = secrets.token_hex(32)
 values["DEMO_ENABLED"] = str(args.demo).lower()
 values["EVAL_ENABLED"] = str(args.eval).lower()
-if not args.eval:
+if args.eval:
+    # Keep short, CPU-limited evaluation runs from spending the burst on JIT work.
+    # Quote the value for both Compose env_file and the README shell commands.
+    values["JAVA_TOOL_OPTIONS"] = '"-Xmx700m -XX:TieredStopAtLevel=1 -XX:+UseSerialGC"'
+else:
     values["WEBHOOK_SECRET"] = secrets.token_hex(32)
 with os.fdopen(os.open(root/".env", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
     for k,v in values.items():

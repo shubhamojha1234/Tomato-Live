@@ -1,8 +1,14 @@
 # Tomato Live
 
-Order food in Bengaluru, run the restaurant queue, accept a rider offer and watch the delivery on a live map. The Java 21 backend implements the India AI Open Round 2 order, tracking, payment and evaluation contracts.
+Order food in Bengaluru for immediate delivery, scheduled delivery or scheduled pickup, run the kitchen queue, accept rider offers and track deliveries on a live map. Test payments and refunds, ask the support assistant a question, or open an order ticket for the operations team.
+
+[Ask Tomato](docs/ask-tomato.md) · [Private preview walkthrough](docs/preview-guide.md) · [Feature checklist and test results](docs/feature-checklist.md)
+
+[Scheduled delivery](docs/scheduled-delivery.md) · [Order Again, Veg Mode and collections](docs/storefront.md) · [Test payments, order support and pickup](docs/sprint.md)
 
 [HTTP reference](docs/api.md) · [Design and implementation plan](docs/architecture.md) · [Requirements and test evidence](docs/verification.md) · [Simulation output](docs/simulation.json)
+
+[Latest mandatory checks, internal simulator results and walkthrough](docs/mandatory/README.md)
 
 ![Tomato Live storefront](docs/storefront.png)
 
@@ -19,9 +25,11 @@ curl -fsS http://localhost:3000/actuator/health
 
 The first build downloads Java and JavaScript dependencies. Wait for the API health check and web service. Open [Tomato Live](http://localhost:3000) or [Swagger UI](http://localhost:3000/docs). Stop with `docker compose down`. Named database and broker volumes survive. Preserve the same .env across restarts. The configuration script refuses to overwrite it.
 
+For a fresh, isolated evaluator instance use `python3 scripts/configure.py --eval` without `--demo`. This keeps demo role switching off. The generated evaluation file includes the short-run JVM settings tested on two CPUs. Regular configurations keep the JVM defaults. Set FRONTEND_URL to the final origin. Keep Stripe keys empty for the contest webhook. Use a separate Compose project, private data services and disposable volumes. See the [evaluation procedure](docs/mandatory/README.md#reproduction-and-access).
+
 **The demo and evaluation flags deliberately grant broad access.** Run this setup only in an isolated environment. The demo flag allows passwordless role switching, including administrator access. The evaluation flag enables an unauthenticated actor factory and the configure script selects the contest's public signing secret. The local preview contains synthetic customers, GPS points and orders.
 
-For normal operation run `python3 scripts/configure.py` without flags. It generates private random credentials including a different webhook secret. Review .env.example for every setting. Do not copy its placeholder passwords into a deployment. The payment provider always simulates payments and refunds. There is no card processing.
+For normal operation run `python3 scripts/configure.py` without flags. It generates private random credentials including a different webhook secret. Review .env.example for every setting. Do not copy its placeholder passwords into a deployment. The official Stripe Java SDK uses a local simulator by default. Optional Stripe test credentials enable sandbox requests. The application accepts only predefined test methods and rejects live keys.
 
 ## Five-minute walkthrough
 
@@ -47,10 +55,12 @@ flowchart LR
   PG --> SSE[Tracking and ETA]
   R --> SSE
   SSE -->|SSE through Nginx| UI
-  API -->|signed loopback callback| API
+  API -->|test payment and refund| SDK[Stripe Java SDK]
+  SDK --> Simulator[Local test responses]
+  SDK --> Sandbox[Optional Stripe test account]
 ```
 
-Spring Boot 3 runs MVC, Security, OAuth2 JWT validation, Spring Data JPA and Hibernate for accounts, explicit SQL with JdbcTemplate for locking and projections, Bean Validation, Spring AMQP, Flyway, Redis and Actuator. All modules share one transaction manager. Vite builds React with React Router, Axios, TanStack Query, Tailwind, Leaflet and local food artwork. Only the map tiles, optional AI router and navigation links need external services. Nginx serves the built assets and forwards the API with buffering disabled.
+Spring Boot 3 runs MVC, Security, OAuth2 JWT validation, Spring Data JPA and Hibernate for accounts, explicit SQL with JdbcTemplate for locking and projections, Bean Validation, Spring AMQP, Flyway, Redis and Actuator. All modules share one transaction manager. Vite builds React with React Router, Axios, TanStack Query, Tailwind, Leaflet and local food artwork. Map tiles, navigation, the optional AI router and optional Stripe test account need external services. Nginx serves the built assets and forwards the API with buffering disabled.
 
 The [schema](backend/src/main/resources/db/migration/V1__core.sql) enforces foreign keys, state and capacity checks, one delivery per order, one open offer, single-use webhook events, unique history stages and customer-scoped creation keys. [Seed data](backend/src/main/resources/db/migration/V2__catalog.sql) includes 12 kitchens and 48 menu lines. Coordinates use PostGIS geography and GiST indexes. The fixture kitchens remain hidden from discovery. See [the design](docs/architecture.md) for relationships and the intended phase sequence.
 
@@ -60,19 +70,20 @@ The [schema](backend/src/main/resources/db/migration/V1__core.sql) enforces fore
 | --- | --- | --- |
 | New | PLACED | Customer, unique idempotency key, one open kitchen and valid menu prices |
 | PLACED | ACCEPTED | Owning kitchen, after successful payment |
-| ACCEPTED | READY | Owning kitchen. A durable dispatch job commits with this transition |
-| READY | PICKED_UP | The rider with the accepted offer |
+| ACCEPTED | READY | Owning kitchen. Only delivery orders create dispatch jobs |
+| READY | PICKED_UP | The rider with the accepted delivery offer |
+| READY | DELIVERED | For scheduled pickup, the owning kitchen confirms collection |
 | PICKED_UP | DELIVERED | That rider. Release capacity and credit INR 45 demo earnings |
 | PLACED | CANCELLED | Customer, owning kitchen or admin |
-| ACCEPTED or READY | CANCELLED | Owning kitchen or admin. Release any reservation or assignment |
+| ACCEPTED or READY | CANCELLED | Owning kitchen or admin, plus the customer while waiting for scheduled dispatch. Release any reservation or assignment |
 
-Other transitions, including duplicates, return 409 after access checks. Every transition records actor and time. An unpaid cancellation records VOID. A paid cancellation records a simulated REFUNDED transaction. Creation takes a transaction-scoped advisory lock on customer and key, compares a SHA-256 digest of the parsed DTO and atomically persists prices, lines, history, pending payment and the unique key. The server applies 5% tax, rounded half-up, and INR 35 delivery below INR 499.
+Other transitions, including duplicates, return 409 after access checks. Every transition records actor and time. An unpaid cancellation records VOID. For SDK payments, a paid cancellation queues a full test refund. The order separately shows the charge and refund outcomes. Creation takes a transaction-scoped advisory lock on customer and key, compares a SHA-256 digest of the parsed DTO and atomically persists prices, lines, history, pending payment and the unique key. The server applies 5% tax, rounded half-up, and INR 35 delivery below INR 499.
 
-The mock provider signs the literal body bytes and POSTs to the same webhook as an external provider. Verification uses constant-time HMAC comparison and a 300-second clock window. Processing locks the order and checks amount, pending state, type and event uniqueness before appending a payment row in one transaction. See the [signing example](docs/api.md#payments). Payment success leaves an order PLACED until the restaurant accepts it.
+The original compatibility endpoint is available in local mode. Its mock provider signs the literal body bytes and POSTs to the same webhook as an external provider. Verification uses constant-time HMAC comparison and a 300-second clock window. Processing locks the order and checks amount, pending state, type and event uniqueness before appending a payment row in one transaction. See the [signing example](docs/api.md#payments). Payment success leaves an order PLACED until the restaurant accepts it.
 
 ### Dispatch walkthrough
 
-1. The status request commits a due row and returns. A separate relay leases due jobs with SKIP LOCKED every 180 ms. It publishes order IDs to the durable `orders.ready` queue. A lost publication becomes eligible again after five seconds.
+1. Marking a delivery READY commits a due row. Immediate delivery is due now. [Scheduled delivery](docs/scheduled-delivery.md) waits until the window start minus estimated travel and three minutes for approach. A separate relay leases due jobs with SKIP LOCKED every 180 ms. It publishes order IDs to the durable `orders.ready` queue. A lost publication becomes eligible again after five seconds.
 2. Four consumers lock orders individually and re-read the committed state. Duplicate messages keep the original open offer and its deadline. Finished or already assigned work exits. Stale, rejected or expired offers release their reservations.
 3. A Lua script atomically updates Redis GEO, last-seen score and a 60-second expiring GPS key. The satellite timestamp is checked for staleness, future drift and out-of-order reports. A sweeper removes inactive riders. Only one PostGIS snapshot per rider is retained, normally refreshed every 30 seconds. Dispatch requires both the database availability flag and the live key. Redis loss requires the next rider ping.
 4. Candidates are ranked by distance within RADIUS_KM. The worker ignores full riders and those recently tried for this order, locks eligible rows with SKIP LOCKED and reserves a slot. A busy row may temporarily yield to the next closest available rider. A compatible second delivery needs kitchens within 400 m and destinations within 750 m, before pickup. When global queued demand exceeds nearby free slots the destination bound widens to 1,200 m. This is a proximity heuristic.
@@ -109,6 +120,9 @@ pip install -r scripts/requirements.txt playwright
 python -m playwright install chromium
 python scripts/catalog_flow.py
 python scripts/browser_flow.py
+BASE_URL=http://localhost:3000 python scripts/sprint_flows.py
+BASE_URL=http://localhost:3000 python scripts/delivery_flows.py
+BASE_URL=http://localhost:3000 python scripts/storefront_flows.py
 set -a
 . ./.env
 set +a
@@ -125,6 +139,7 @@ The browser test drives a mobile customer plus three desktop roles. Set CHROMIUM
 | REDIS_HOST, REDIS_PORT | GEO, heartbeat and rate limits. No public Redis port |
 | RABBITMQ_HOST, RABBITMQ_USERNAME, RABBITMQ_PASSWORD | Durable offers and dead lettering |
 | JWT_SECRET | Random secret of at least 32 bytes. Tokens last 12 hours. Logout increments a database version for immediate revocation |
+| STRIPE_TEST_SECRET_KEY, STRIPE_TEST_WEBHOOK_SECRET | Optional Stripe sandbox key and endpoint signing secret. Leave blank for local tests |
 | WEBHOOK_SECRET | HMAC signing key. Use `whsec_aiopen_r2_test` only for the contest evaluation profile |
 | EVAL_ENABLED | Enable POST /api/eval/actors. Off by default |
 | DEMO_ENABLED, DEMO_PASSWORD | Passwordless demo shortcuts and seeded account setup. Off by default |

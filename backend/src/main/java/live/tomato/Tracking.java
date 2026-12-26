@@ -38,7 +38,8 @@ class OrderTools {
   }
 
   Locations.Position getRiderLocation(Map<String, Object> order) {
-    if (Set.of("DELIVERED", "CANCELLED").contains(order.get("status"))) return null;
+    if (order.get("pickup_slot_id") != null
+        || Set.of("DELIVERED", "CANCELLED").contains(order.get("status"))) return null;
     return gps.current((String) order.get("rider_id"));
   }
 
@@ -60,11 +61,18 @@ class OrderTools {
         .toMinutes();
   }
 
+  // Same speed and road-distance factor as the live ETA, plus time to reach the kitchen.
+  int dispatchLeadMinutes(double a, double b, double lat, double lng) {
+    return 3 + (int) Math.ceil(60 * 1.25 * km(a, b, lat, lng) / speed);
+  }
+
   Integer getDeliveryETA(Map<String, Object> o, Locations.Position rider) {
+    if (o.get("pickup_slot_id") != null || Boolean.TRUE.equals(o.get("dispatch_waiting")))
+      return null;
     String status = (String) o.get("status");
     if ("DELIVERED".equals(status)) return 0;
     if ("CANCELLED".equals(status)
-        || "PENDING".equals(getPaymentStatus(o))
+        || !"SUCCEEDED".equals(getPaymentStatus(o))
         || o.get("rider_id") != null && rider == null) return null;
     double lat = (double) o.get("lat"),
         lng = (double) o.get("lng"),

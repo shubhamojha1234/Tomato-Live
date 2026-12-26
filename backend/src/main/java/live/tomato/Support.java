@@ -23,7 +23,7 @@ class Intent {
 
   static final List<String> intents = List.of("payment", "delay", "location", "eta", "status");
 
-  String route(String question) {
+  String classifyIntent(String question, List<String> allowed, String instruction) {
     if (!key.isBlank()) {
       try {
         var factory = new org.springframework.http.client.SimpleClientHttpRequestFactory();
@@ -34,13 +34,13 @@ class Intent {
                 "name",
                 "lookup",
                 "description",
-                "Choose the order question type. Use delay for late orders.",
+                instruction,
                 "parameters",
                 Map.of(
                     "type",
                     "object",
                     "properties",
-                    Map.of("intent", Map.of("type", "string", "enum", intents)),
+                    Map.of("intent", Map.of("type", "string", "enum", allowed)),
                     "required",
                     List.of("intent")));
         var res =
@@ -68,13 +68,21 @@ class Intent {
                 .readTree(output)
                 .path("intent")
                 .asText();
-        if (intents.contains(intent)) return intent;
+        if (allowed.contains(intent)) return intent;
       } catch (Exception e) {
         LoggerFactory.getLogger(Intent.class)
             .warn(
                 "AI routing unavailable ({}). Using local routing.", e.getClass().getSimpleName());
       }
     }
+    return null;
+  }
+
+  String route(String question) {
+    String prediction =
+        classifyIntent(
+            question, intents, "Choose the order question type. Use delay for late orders.");
+    if (prediction != null) return prediction;
     String q = question.toLowerCase(Locale.ROOT);
     if (q.matches(".*(late|delay|why|slow|taking).*")) return "delay";
     if (q.matches(".*(paid|pay|refund|charge).*")) return "payment";
@@ -96,7 +104,16 @@ class Delays {
     String s = (String) o.get("status");
     long age = OrderTools.age(o);
     if (Set.of("CANCELLED", "DELIVERED").contains(s)) return "NONE";
+    if ("FAILED".equals(o.get("payment_status"))) return "PAYMENT";
     if ("PENDING".equals(o.get("payment_status"))) return age >= 2 ? "PAYMENT" : "NONE";
+    if (Boolean.TRUE.equals(o.get("dispatch_waiting"))) return "NONE";
+    if (o.get("dispatch_at") instanceof java.sql.Timestamp release)
+      age = Math.min(age, Duration.between(release.toInstant(), Instant.now()).toMinutes());
+    if (o.get("pickup_time") instanceof java.sql.Timestamp pickup) {
+      return !s.equals("READY") && pickup.toInstant().isBefore(Instant.now())
+          ? "RESTAURANT_PREPARATION"
+          : "NONE";
+    }
     if (o.get("rider_id") != null && o.get("rider_location") == null) return "LOCATION_UPDATE";
     if ("READY".equals(s) && o.get("rider_id") == null && age >= 2) return "RIDER_AVAILABILITY";
     if (("ACCEPTED".equals(s) && age > (int) o.get("prep_minutes"))
@@ -154,22 +171,59 @@ class Support {
             "getRiderLocation",
             "getDeliveryETA");
     String status = (String) o.get("status"), payment = tools.getPaymentStatus(o);
+    boolean pickup = o.get("pickup_slot_id") != null;
     String answer =
         switch (status) {
           case "PLACED" ->
               payment.equals("SUCCEEDED")
                   ? "Your payment succeeded. The restaurant hasn’t accepted your order yet."
-                  : "Your order is placed and payment is pending.";
+                  : payment.equals("FAILED")
+                      ? "Your test payment failed. Retry on this order."
+                      : "Your order is placed and payment is pending.";
           case "ACCEPTED" -> o.get("restaurant") + " is preparing your food.";
-          case "READY" -> "Your food is ready for pickup.";
+          case "READY" ->
+              o.get("delivery_slot_id") != null
+                  ? "The kitchen has your order ready."
+                  : "Your food is ready for pickup.";
           case "PICKED_UP" -> "Your rider has picked up your food and is on the way.";
           case "CANCELLED" -> "Your order was cancelled.";
-          case "DELIVERED" -> "Your order has been delivered.";
+          case "DELIVERED" ->
+              pickup ? "Your order was collected." : "Your order has been delivered.";
           default -> "The order status is unavailable.";
         };
     if (intent.equals("payment"))
       answer += " Payment status is " + payment.toLowerCase(Locale.ROOT) + ".";
-    if (!Set.of("CANCELLED", "DELIVERED").contains(status)) {
+    if (!"NONE".equals(o.get("refund_status")))
+      answer +=
+          " Refund status is " + o.get("refund_status").toString().toLowerCase(Locale.ROOT) + ".";
+    if (o.get("delivery_start") instanceof java.sql.Timestamp start
+        && !Set.of("CANCELLED", "DELIVERED").contains(status)) {
+      var fmt =
+          java.time.format.DateTimeFormatter.ofPattern("d MMM, h:mm a", Locale.ENGLISH)
+              .withZone(ZoneId.of("Asia/Kolkata"));
+      answer +=
+          " Scheduled delivery from "
+              + fmt.format(start.toInstant())
+              + " to "
+              + fmt.format(((java.sql.Timestamp) o.get("delivery_end")).toInstant())
+              + " IST.";
+    }
+    if (Boolean.TRUE.equals(o.get("dispatch_waiting"))) {
+      answer +=
+          " Rider matching will wait until the scheduled dispatch time and kitchen confirmation.";
+    } else if (pickup && !Set.of("CANCELLED", "DELIVERED").contains(status)) {
+      var time =
+          ((java.sql.Timestamp) o.get("pickup_time")).toInstant().atZone(ZoneId.of("Asia/Kolkata"));
+      answer +=
+          " Scheduled pickup at "
+              + o.get("address")
+              + " on "
+              + time.format(
+                  java.time.format.DateTimeFormatter.ofPattern("d MMM, h:mm a", Locale.ENGLISH))
+              + " IST.";
+      if (intent.equals("delay") && "RESTAURANT_PREPARATION".equals(delay))
+        answer += " The kitchen is running late.";
+    } else if (!Set.of("CANCELLED", "DELIVERED").contains(status)) {
       if (o.get("rider_id") == null) answer += " No rider has been assigned yet.";
       else {
         answer += " Your rider is " + o.get("rider_name") + ".";
@@ -208,6 +262,8 @@ class Support {
         q.order_id,
         "answer",
         answer,
+        "suggested_issue",
+        intent.equals("payment") ? "PAYMENT_ISSUE" : "LATE_ORDER",
         "status",
         status,
         "payment_status",

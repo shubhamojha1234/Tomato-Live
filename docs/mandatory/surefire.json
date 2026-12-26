@@ -1,0 +1,189 @@
+{
+  "source": "Saved Maven Surefire reports for the concierge build, 24 December 2026",
+  "passed": 36,
+  "failed": 0,
+  "skipped": 0,
+  "errors": 0,
+  "tests": [
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "vegStorefront",
+      "seconds": 7.734
+    },
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "support",
+      "seconds": 3.225
+    },
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "askCheckoutRepricesAndRequiresOwnerConfirmation",
+      "seconds": 6.9
+    },
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "pickupLifecycle",
+      "seconds": 4.182
+    },
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "pickupRace",
+      "seconds": 3.012
+    },
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "conciergeCouponAndMenuExclusion",
+      "seconds": 3.811
+    },
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "deliveryCapacity",
+      "seconds": 1.904
+    },
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "orderTickets",
+      "seconds": 2.023
+    },
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "conciergeAccountRequiresOwnerAndCurrentReview",
+      "seconds": 2.294
+    },
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "lifecycle",
+      "seconds": 2.635
+    },
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "staleAndCapacity",
+      "seconds": 3.431
+    },
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "auth",
+      "seconds": 4.216
+    },
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "readyAfterDispatchTime",
+      "seconds": 3.253
+    },
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "prototypesDisabledOutsideDemo",
+      "seconds": 0.465
+    },
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "rateLimit",
+      "seconds": 0.333
+    },
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "askBookingConcurrencyAndCapacityChanges",
+      "seconds": 1.621
+    },
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "assignmentRace",
+      "seconds": 3.067
+    },
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "distantBatchNotEligible",
+      "seconds": 1.886
+    },
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "evaluation",
+      "seconds": 0.203
+    },
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "reorder",
+      "seconds": 2.588
+    },
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "tracking",
+      "seconds": 3.672
+    },
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "compatibleBatch",
+      "seconds": 2.634
+    },
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "acrossOrdersAndAccounts",
+      "seconds": 1.24
+    },
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "expirationAndRotation",
+      "seconds": 2.098
+    },
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "payments",
+      "seconds": 0.416
+    },
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "testModePayments",
+      "seconds": 1.189
+    },
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "webhookBeforeResponse",
+      "seconds": 0.649
+    },
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "liveCollections",
+      "seconds": 1.176
+    },
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "deliveryDispatchTiming",
+      "seconds": 12.139
+    },
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "documentation",
+      "seconds": 6.03
+    },
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "cancelBeforeDispatch",
+      "seconds": 1.67
+    },
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "idempotent",
+      "seconds": 1.748
+    },
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "revokedAndFullRider",
+      "seconds": 1.74
+    },
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "failedWorkGoesToDeadLetterQueue",
+      "seconds": 1.032
+    },
+    {
+      "class": "live.tomato.ApiTest",
+      "case": "demandWidensBatchWithinBounds",
+      "seconds": 2.435
+    },
+    {
+      "class": "live.tomato.ToolTest",
+      "case": "noLiveCoordinatesAfterDelivery",
+      "seconds": 2.68
+    }
+  ]
+}

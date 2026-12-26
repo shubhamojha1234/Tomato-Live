@@ -28,6 +28,8 @@ class ApiDocs {
       String offer_id,
       String order_id,
       Instant expires_at,
+      Instant delivery_start,
+      Instant delivery_end,
       double distance_m,
       boolean surge,
       String restaurant,
@@ -56,8 +58,25 @@ class ApiDocs {
       String restaurant_id,
       String restaurant,
       String image,
+      String batch_id,
+      String promo_id,
+      String pass_id,
+      String credit_id,
+      BigDecimal discount,
+      String gift_recipient,
+      String gift_note,
+      String fulfillment,
+      String pickup_slot_id,
+      Instant pickup_time,
+      String delivery_slot_id,
+      Instant delivery_start,
+      Instant delivery_end,
+      Instant dispatch_at,
+      boolean dispatch_waiting,
       String status,
       String payment_status,
+      String payment_provider,
+      String refund_status,
       BigDecimal total,
       BigDecimal subtotal,
       BigDecimal tax,
@@ -81,12 +100,44 @@ class ApiDocs {
       Integer eta_minutes,
       Locations.Position rider_location) {}
 
+  record Ticket(
+      String id,
+      String order_id,
+      String category,
+      String description,
+      String status,
+      Instant created_at,
+      String resolution,
+      Instant resolved_at,
+      String resolved_by,
+      String agent_id,
+      boolean escalated,
+      String restaurant,
+      String order_status,
+      String payment_status,
+      String refund_status,
+      BigDecimal total) {}
+
+  record PickupTime(
+      String id, String restaurant_id, Instant starts_at, int capacity, int remaining) {}
+
+  record DeliveryWindow(
+      String id,
+      String restaurant_id,
+      Instant starts_at,
+      Instant ends_at,
+      int capacity,
+      int remaining) {}
+
+  record Acknowledgement(boolean received) {}
+
   record Reply(
       String order_id,
       String answer,
       String status,
       String payment_status,
       String delay_reason,
+      String suggested_issue,
       List<String> tools) {}
 
   record Dish(
@@ -98,7 +149,16 @@ class ApiDocs {
       String image,
       BigDecimal price,
       boolean available,
-      boolean veg) {}
+      boolean veg,
+      String parent_item,
+      String stock_id,
+      String size_label,
+      String addon,
+      BigDecimal addon_price,
+      Integer calories,
+      BigDecimal protein_g,
+      String packaging,
+      Integer remaining) {}
 
   record CartLine(
       String item_id,
@@ -115,6 +175,8 @@ class ApiDocs {
       String id,
       String name,
       String cuisine,
+      String contact,
+      String photo_url,
       String address,
       double lat,
       double lng,
@@ -124,6 +186,7 @@ class ApiDocs {
       boolean is_open,
       BigDecimal price,
       String dishes,
+      String dish_categories,
       List<Dish> menu,
       List<Feedback> reviews) {}
 
@@ -160,7 +223,7 @@ class ApiDocs {
 
   record Favorite(String restaurant_id) {}
 
-  record Technology(boolean demo) {}
+  record Technology(boolean demo, String payment_mode) {}
 
   record Offline(boolean online) {}
 
@@ -198,9 +261,15 @@ class ApiDocs {
                                   case "offers" -> Inbox.class;
                                   case "webhook", "pay" -> Receipt.class;
                                   case "ask" -> Reply.class;
+                                  case "report", "resolve", "tickets", "inbox" -> Ticket.class;
+                                  case "addSlot", "adjustSlot", "slots" -> PickupTime.class;
+                                  case "addWindow", "resizeWindow", "deliveryWindows" ->
+                                      DeliveryWindow.class;
+                                  case "stripeNotification" -> Acknowledgement.class;
                                   case "list", "list_1" ->
                                       path.equals("/api/orders") ? Order.class : Place.class;
-                                  case "status", "get", "create", "track", "accept" -> Order.class;
+                                  case "status", "get", "create", "track", "testCharge", "accept" ->
+                                      Order.class;
                                   case "edit", "detail" -> Place.class;
                                   case "change", "add" -> Dish.class;
                                   case "cart", "editCart" -> CartLine.class;
@@ -228,6 +297,10 @@ class ApiDocs {
                                           Set.of(
                                                       "list",
                                                       "list_1",
+                                                      "slots",
+                                                      "deliveryWindows",
+                                                      "inbox",
+                                                      "tickets",
                                                       "cart",
                                                       "editCart",
                                                       "favorite",
@@ -239,12 +312,17 @@ class ApiDocs {
                               op.getRequestBody()
                                   .setContent(content("application/json", ref(Callback.class)));
                             boolean guest =
-                                path.startsWith("/api/restaurants")
+                                path.equals("/api/discover")
+                                    || path.equals("/api/collections")
+                                    || (path.startsWith("/api/restaurants")
+                                        && !path.endsWith("/pickup-slots")
+                                        && !path.endsWith("/delivery-slots"))
                                     || Set.of(
                                             "login",
                                             "demo",
                                             "register",
                                             "webhook",
+                                            "stripeNotification",
                                             "actors",
                                             "config")
                                         .contains(key);
@@ -258,12 +336,17 @@ class ApiDocs {
                                       "Customer. Amounts in INR. Use menu item_id and quantity,"
                                           + " plus dropoff or delivery_address with lat, lng and"
                                           + " address. Evaluation restaurants include a default"
-                                          + " meal. Identical repeats return the same order.";
+                                          + " meal. For pickup, supply pickup_slot_id instead of a"
+                                          + " destination. For scheduled delivery add"
+                                          + " delivery_slot_id to a delivery order. Identical"
+                                          + " repeats return the same order.";
                                   case "status" ->
                                       "Owner kitchen accepts a paid order and marks READY. Assigned"
                                           + " rider sets PICKED_UP then DELIVERED. Customer"
-                                          + " cancellation only while PLACED. Kitchen and admin"
-                                          + " cancellation before pickup.";
+                                          + " cancellation while PLACED or waiting for scheduled"
+                                          + " dispatch. Kitchen and admin cancellation before"
+                                          + " pickup. For scheduled pickup, the restaurant marks"
+                                          + " READY then DELIVERED at collection.";
                                   case "track" ->
                                       "Owner customer or admin. Each tracking SSE event contains an"
                                           + " order snapshot with history, rider_location and"
@@ -287,12 +370,48 @@ class ApiDocs {
                                   case "add", "edit", "remove", "change" ->
                                       "Restaurant only. Only your own restaurant and dishes may be"
                                           + " modified.";
-                                  case "dashboard" -> "Administrator only.";
+                                  case "dashboard", "inbox", "resolve" -> "Administrator only.";
+                                  case "collections" ->
+                                      "Open restaurants and current available dishes. Lunch prices"
+                                          + " are below INR 150 before fees. Pickup uses available"
+                                          + " slots within the next 30 minutes and 3 km of Acharya"
+                                          + " Institute of Technology. Set veg=true for vegetarian"
+                                          + " dishes.";
+                                  case "previewCart" ->
+                                      "Owner customer. Compare a completed order against the"
+                                          + " current menu without modifying the cart.";
+                                  case "rebuildCart" ->
+                                      "Owner customer. Confirm the reviewed revision and set"
+                                          + " replace=true for a nonempty cart. Returns 409 if the"
+                                          + " menu or cart changed. This only updates the cart.";
+                                  case "tickets", "report" ->
+                                      "Customer only. One open ticket per issue type and order.";
+                                  case "testCharge" ->
+                                      "Customer only. SUCCESS or DECLINE uses a test payment"
+                                          + " method. No real cards accepted.";
+                                  case "stripeNotification" ->
+                                      "Signed Stripe test events only. Supply Stripe-Signature over"
+                                          + " the unmodified request body.";
+                                  case "deliveryWindows" ->
+                                      "Customer or owning restaurant. Lists future delivery windows"
+                                          + " including full ones.";
+                                  case "addWindow" ->
+                                      "Restaurant only. Set a future non-overlapping arrival window"
+                                          + " with 1 to 500 orders.";
+                                  case "resizeWindow" ->
+                                      "Restaurant only. Edit capacity without displacing existing"
+                                          + " orders.";
+                                  case "slots" ->
+                                      "Customer or owning restaurant. Lists future pickup times"
+                                          + " with remaining capacity.";
+                                  case "adjustSlot", "addSlot" ->
+                                      "Restaurant only. Cannot reduce capacity below existing"
+                                          + " bookings.";
                                   default ->
                                       guest
                                           ? "Public."
                                           : "JWT required. Data scoped to the authenticated"
-                                                + " account.";
+                                              + " account.";
                                 };
                             op.setDescription(
                                 op.getDescription() == null ? detail : op.getDescription());

@@ -1,0 +1,101 @@
+{
+  "scope": "Isolated database, local test payments, no live financial operations",
+  "java_passed": {
+    "ApiTest": [
+      "vegStorefront",
+      "support",
+      "pickupLifecycle",
+      "pickupRace",
+      "deliveryCapacity",
+      "orderTickets",
+      "lifecycle",
+      "staleAndCapacity",
+      "auth",
+      "readyAfterDispatchTime",
+      "prototypesDisabledOutsideDemo",
+      "rateLimit",
+      "assignmentRace",
+      "distantBatchNotEligible",
+      "evaluation",
+      "reorder",
+      "tracking",
+      "compatibleBatch",
+      "acrossOrdersAndAccounts",
+      "expirationAndRotation",
+      "payments",
+      "testModePayments",
+      "webhookBeforeResponse",
+      "liveCollections",
+      "deliveryDispatchTiming",
+      "documentation",
+      "cancelBeforeDispatch",
+      "idempotent",
+      "revokedAndFullRider",
+      "failedWorkGoesToDeadLetterQueue",
+      "demandWidensBatchWithinBounds"
+    ],
+    "ToolTest": [
+      "noLiveCoordinatesAfterDelivery"
+    ]
+  },
+  "http": [
+    "PASS phase 1",
+    "PASS phase 2",
+    "PASS phase 3",
+    "PASS phase 4",
+    "PASS phase 5",
+    "PASS phase 6",
+    "PASS phase 7",
+    "PASS phase 8"
+  ],
+  "browser_feature_checks": {
+    "group": [
+      "PASS shared link, guest controls, host review, order and cancellation"
+    ],
+    "combined": [
+      "PASS combined basket, fees, ETA, split checkout and test payments"
+    ],
+    "options": [
+      "PASS kitchen facts, packaging, Healthy Mode, discovery and directions"
+    ],
+    "benefits": [
+      "PASS invalid code, valid offer, membership waiver and order total"
+    ],
+    "chat": [
+      "PASS escalation, two-way chat, staff takeover and resolution"
+    ],
+    "partners": [
+      "PASS business profile, ad, test payout, rider setup and safety prototypes"
+    ],
+    "meals": [
+      "PASS dining search, booking and cancellation, suggested cart and no orders"
+    ],
+    "special": [
+      "PASS demo features and gift order with required recipient"
+    ]
+  },
+  "browser_regressions": {
+    "browser_flow": [
+      "Customer checkout, signed payment and support OK",
+      "Kitchen, rider and live customer tracking OK",
+      "Review and analytics OK"
+    ],
+    "sprint_flows": [
+      "PASS decline, retry on same order, kitchen payment gate, cancellation and full refund",
+      "PASS order list, assistant suggestion, ticket, admin resolution and customer status",
+      "PASS slot creation and edit, customer checkout, ready, collection, assistant and review"
+    ],
+    "storefront_flows": [
+      "PASS mobile reorder, item changes, keep or replace cart, quantity, no charge or new order",
+      "PASS Veg Mode hidden restaurant, search, starting price, menu, refresh, toggle off and responsive widths",
+      "PASS current prices, Veg Mode, pickup time through checkout, full slot removed and empty sections hidden"
+    ],
+    "delivery_flows": [
+      "PASS restaurant creates and resizes the delivery window",
+      "PASS mobile checkout, test payment, kitchen readiness and scheduled tracking",
+      "PASS full window unavailable, cancellation, test refund and space restored",
+      "PASS ready order waits with an online rider and no early offer",
+      "PASS rider saw the window 0.2s after dispatch was due, live tracking and delivery"
+    ]
+  }
+}

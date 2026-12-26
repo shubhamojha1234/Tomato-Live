@@ -248,8 +248,8 @@ class AuthApi implements ApplicationRunner {
   }
 
   @GetMapping("/config")
-  Map<String, Boolean> config() {
-    return Map.of("demo", demo);
+  Map<String, Object> config(@Value("${STRIPE_TEST_SECRET_KEY:}") String secret) {
+    return Map.of("demo", demo, "payment_mode", secret.isBlank() ? "LOCAL_TEST" : "STRIPE_TEST");
   }
 
   @PostMapping("/auth/demo")
