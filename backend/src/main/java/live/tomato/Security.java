@@ -109,6 +109,10 @@ class Security {
             x ->
                 x.dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR)
                     .permitAll()
+                    .requestMatchers(org.springframework.http.HttpMethod.GET, "/")
+                    .permitAll()
+                    .requestMatchers(org.springframework.http.HttpMethod.HEAD, "/")
+                    .permitAll()
                     .requestMatchers(
                         "/api/config",
                         "/api/auth/register",

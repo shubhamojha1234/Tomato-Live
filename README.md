@@ -12,6 +12,49 @@ Order food in Bengaluru for immediate delivery, scheduled delivery or scheduled 
 
 ![Tomato Live storefront](docs/storefront.png)
 
+## Round 2 evaluation
+
+- [Backend API documentation](https://tomato-live-m9um.onrender.com/docs) · [OpenAPI JSON](https://tomato-live-m9um.onrender.com/v3/api-docs) · [Health](https://tomato-live-m9um.onrender.com/actuator/health)
+- [Customer storefront](https://tomato-live-web-sjqt.onrender.com/) · [Architecture and data model](ARCHITECTURE.md) · [Environment template](.env.example)
+
+Use `https://tomato-live-m9um.onrender.com` as the base for all `/api/...` calls. The backend may take several minutes to start after inactivity. Check that health reports `UP` before running a test. The storefront is a separate static site. Only use synthetic data and mock payments.
+
+### Test access
+
+The evaluator can create isolated accounts on a test deployment with `EVAL_ENABLED=true`. Running the following example creates two riders, one restaurant and one customer. Keep the returned tokens private. Use each actor's own token as `Authorization: Bearer <token>` for its operations. Send a unique `Idempotency-Key` on each new checkout and reuse that key only for an identical retry.
+
+```sh
+curl -fsS https://tomato-live-m9um.onrender.com/api/eval/actors \
+  -H 'Content-Type: application/json' \
+  -d '{"riders":2,"restaurants":1,"customers":1,"near":{"lat":12.9716,"lng":77.5946},"rider_capacity":2}'
+```
+
+The public site disables one-click demo logins. For a local demo, use the setup below, then select **Sign in → Try a demo account**. The four roles are customer, restaurant, rider and admin. Admin access is available in the private demo only. The evaluation hook cannot issue an admin token. No shared passwords are needed.
+
+### Feature status
+
+| Area | Implementation and evidence |
+| --- | --- |
+| M1 and M2 | JWT roles, validation, ownership, legal status transitions, cancellation and idempotent checkout. See [API tests](backend/src/test/java/live/tomato/ApiTest.java). |
+| M3 and M4 | Redis GEO, 60-second freshness, queued dispatch, 30-second offers and capacity checks. The [internal simulation](docs/mandatory/internal.json) completed 300 deliveries with 100 riders in 99.5 seconds with zero double assignments. This was an earlier local run on two CPUs. The official grader and hosted load result are unknown. |
+| M5 and M6 | Authorized SSE tracking, changing ETA, signed mock payment events and replay rejection. See the [HTTP checks](docs/mandatory/checks.json). Payments are in test mode. |
+| M7 | Authorized order, payment, history, location and ETA tools provide facts. A local intent router works without a model key. External model routing is optional and has not been verified on the hosted instance. |
+| Additional work | See [feature status](docs/feature-checklist.md) for tested flows, prototypes and remaining limits. Older test notes describe their own environments. |
+
+The rider inbox returns only `offer_id` and `order_id` per open offer by default. The dashboard requests `?details=true` for its countdown, addresses and map. Both modes return `{"offers":[]}` when empty. See the [HTTP reference](docs/api.md).
+
+### Hosted smoke test on 27 December 2026
+
+A single synthetic delivery on revision `0f0530f` used the evaluation actors and signed mock webhook. Retrying the same checkout left one order. The first offer went to the rider 111.3 m away. After expiry, acceptance returned HTTP 409 and the rider 333.8 m away accepted the next offer. The SSE stream showed ETA values of 8, 5, 1 and 0 minutes. Support reported a missing rider location when location updates stopped and confirmed delivery after the final transition. The hosted simulation at 100 riders and 300 orders remains unverified.
+
+### AI usage log
+
+| Tool | Assistance | Verification and limits |
+| --- | --- | --- |
+| ChatGPT and Codex | Helped implement and review the application, prepare test scripts, inspect deployment errors, check API contracts and draft documentation. | Local Java tests, frontend builds, HTTP checks and manual deployment checks informed the review. The internal simulator cannot determine the official score. |
+| Antigravity | Updated the rider offers response, the dashboard request, OpenAPI schemas, tests and Vite configuration. Assisted with applying the reviewed changes. | Compared the eight changed files with the reviewed patch. Checked the served script and OpenAPI contract. |
+| Runtime support assistant | The optional model can select an intent. The backend retrieves permitted order details and constructs the reply. | Local routing and tool-backed responses were tested. A missing delay reason stays unconfirmed. |
+
 ## Start a private demo
 
 Install Docker Engine with the Compose v2 plugin, BuildKit and Python 3. Use a new checkout with the root of this project as your working directory. Allow space for build images, PostgreSQL and RabbitMQ. Ports 3000, 5432, 6379 and 5672 should be free.
