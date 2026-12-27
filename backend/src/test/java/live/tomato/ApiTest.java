@@ -280,6 +280,14 @@ class ApiTest {
     return riderPath(a, i) + "/offers/" + offer.get("offer_id").asText() + "/" + action;
   }
 
+  JsonNode offerDetails(JsonNode a, int i, String offerId) {
+    var offers =
+        api(200, riderPath(a, i) + "/offers?details=true", rt(a, i), null).get("offers");
+    for (var f : offers) if (offerId.equals(f.get("offer_id").asText())) return f;
+    fail("No detailed offer " + offerId + " for rider " + i);
+    return null;
+  }
+
   @Autowired Dispatch dispatch;
   @Autowired Locations gps;
 
@@ -295,6 +303,24 @@ class ApiTest {
       for (int n = 0; n < 10; n++) tasks.add(pool.submit(() -> dispatch.match(x.id)));
       for (var task : tasks) task.get();
       var offer = awaitOffer(a, 0);
+      var fields = new HashSet<String>();
+      offer.fieldNames().forEachRemaining(fields::add);
+      assertEquals(Set.of("offer_id", "order_id"), fields);
+      var detailed =
+          api(200, riderPath(a, 0) + "/offers?details=true", rt(a, 0), null).get("offers").get(0);
+      assertTrue(detailed.has("expires_at"));
+      assertTrue(detailed.has("distance_m"));
+      assertTrue(detailed.has("surge"));
+      assertTrue(detailed.has("restaurant"));
+      assertTrue(detailed.has("pickup_address"));
+      assertTrue(detailed.has("pickup_lat"));
+      assertTrue(detailed.has("pickup_lng"));
+      assertTrue(detailed.has("address"));
+      assertTrue(detailed.has("lat"));
+      assertTrue(detailed.has("lng"));
+      assertTrue(detailed.has("delivery_start"));
+      assertTrue(detailed.has("delivery_end"));
+      api(403, riderPath(a, 0) + "/offers", rt(a, 1), null);
       assertTrue(inbox(a, 1).isEmpty());
       var path = decide(a, 0, offer, "accept");
       api(403, path, rt(a, 1), Map.of());
@@ -326,6 +352,9 @@ class ApiTest {
     db.run(
         "update rider_offers set expires_at=clock_timestamp()-interval '1 second' where id=?",
         late.get("offer_id").asText());
+    assertTrue(inbox(a, 1).isEmpty());
+    assertTrue(
+        api(200, riderPath(a, 1) + "/offers?details=true", rt(a, 1), null).get("offers").isEmpty());
     api(409, decide(a, 1, late, "accept"), rt(a, 1), Map.of());
     dispatch.match(x.id);
     awaitOffer(a, 2);
@@ -582,7 +611,8 @@ class ApiTest {
             "surge");
     var y = new Case(a, x.customer, x.shop, o.get("id").asText(), o);
     ready(y);
-    assertTrue(awaitOffer(a, 0).get("surge").asBoolean());
+    var surgeOffer = awaitOffer(a, 0);
+    assertTrue(offerDetails(a, 0, surgeOffer.get("offer_id").asText()).get("surge").asBoolean());
     for (var item : List.of(x, y, other)) transition(item, 200, item.shop, "CANCELLED");
   }
 
@@ -1302,8 +1332,9 @@ select category_id,?,'Test','curry',25,true,?,false from menu_items where id=? r
     Thread.sleep(Math.max(0, Duration.between(Instant.now(), start.minusSeconds(180)).toMillis()));
     var offer = awaitOffer(a, 0);
     assertEquals(x.id, offer.get("order_id").asText());
-    assertEquals(x.order.get("delivery_start"), offer.get("delivery_start"));
-    assertEquals(x.order.get("delivery_end"), offer.get("delivery_end"));
+    var detailedOffer = offerDetails(a, 0, offer.get("offer_id").asText());
+    assertEquals(x.order.get("delivery_start"), detailedOffer.get("delivery_start"));
+    assertEquals(x.order.get("delivery_end"), detailedOffer.get("delivery_end"));
     assertEquals(
         1,
         db.count(

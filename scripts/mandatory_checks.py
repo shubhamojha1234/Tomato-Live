@@ -168,7 +168,7 @@ async def check(client, base, secret):
     async def offer(expected, target):
         rid = expected["id"]
         for _ in range(80):
-            for f in (await call(f"riders/{rid}/offers",expected))["offers"]:
+            for f in (await call(f"riders/{rid}/offers?details=true",expected))["offers"]:
                 if f["order_id"]==target:
                     return f
             await asyncio.sleep(.15)

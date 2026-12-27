@@ -451,7 +451,7 @@ export function Rider() {
   const [online, go] = useState(false),
     [point, setPoint] = useState({ lat: 12.9716, lng: 77.5946 }),
     [source, setSource] = useState("map");
-  const offers = useApi(path + "/offers", 2000, online);
+  const offers = useApi(path + "/offers?details=true", 2000, online);
   useEffect(() => {
     if (!online) return;
     let active = true,

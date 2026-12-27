@@ -12,6 +12,7 @@ const allowedHosts = process.env.CODEX_PREVIEW_HOST
   : [];
 export default defineConfig({
   plugins: [react(), tailwindcss()],
+  css: { postcss: { plugins: [] } },
   build: { rollupOptions: { output: { manualChunks: { map: ["leaflet"] } } } },
   server: { proxy, allowedHosts },
   preview: { proxy, allowedHosts },

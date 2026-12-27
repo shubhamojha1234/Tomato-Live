@@ -7984,7 +7984,7 @@
         "tags": [
           "offers"
         ],
-        "description": "Rider matching the path ID. Send lat and lng every five seconds. Offer deadlines are 30 seconds measured by the database.",
+        "description": "Rider matching the path ID. By default (details=false), returns only offer_id and order_id for each open, unexpired offer. Pass details=true for full restaurant, location, distance, surge and expiry fields. Offer deadlines are 30 seconds measured by the database.",
         "operationId": "offers",
         "parameters": [
           {
@@ -7994,6 +7994,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "details",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           }
         ],
         "responses": {
@@ -8002,7 +8011,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Inbox"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/SummaryInbox"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Inbox"
+                    }
+                  ]
                 }
               }
             }
@@ -10926,11 +10942,17 @@
             "format": "date-time"
           },
           "delivery_start": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "date-time"
           },
           "delivery_end": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "date-time"
           },
           "distance_m": {
@@ -10965,7 +10987,23 @@
             "type": "number",
             "format": "double"
           }
-        }
+        },
+        "required": [
+          "address",
+          "delivery_end",
+          "delivery_start",
+          "distance_m",
+          "expires_at",
+          "lat",
+          "lng",
+          "offer_id",
+          "order_id",
+          "pickup_address",
+          "pickup_lat",
+          "pickup_lng",
+          "restaurant",
+          "surge"
+        ]
       },
       "Variant": {
         "type": "object",
@@ -11889,6 +11927,34 @@
           }
         }
       },
+      "OfferSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "offer_id": {
+            "type": "string"
+          },
+          "order_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "offer_id",
+          "order_id"
+        ]
+      },
+      "SummaryInbox": {
+        "properties": {
+          "offers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OfferSummary"
+            }
+          }
+        },
+        "required": [
+          "offers"
+        ]
+      },
       "Inbox": {
         "properties": {
           "offers": {
@@ -11897,7 +11963,10 @@
               "$ref": "#/components/schemas/Offer"
             }
           }
-        }
+        },
+        "required": [
+          "offers"
+        ]
       },
       "Receipt": {
         "properties": {

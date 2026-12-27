@@ -24,6 +24,10 @@ class ApiDocs {
 
   record ActorSet(List<Courier> riders, List<Actor> restaurants, List<Actor> customers) {}
 
+  record OfferSummary(String offer_id, String order_id) {}
+
+  record SummaryInbox(List<OfferSummary> offers) {}
+
   record Offer(
       String offer_id,
       String order_id,
@@ -247,6 +251,17 @@ class ApiDocs {
       api.setServers(List.of(new Server().url("/")));
       for (var c : ApiDocs.class.getDeclaredClasses())
         ModelConverters.getInstance().readAll(c).forEach(api.getComponents()::addSchemas);
+      // Immediate orders include both delivery window fields with null values.
+      var schemas = api.getComponents().getSchemas();
+      for (String field : List.of("delivery_start", "delivery_end")) {
+        Schema<?> time = (Schema<?>) schemas.get("Offer").getProperties().get(field);
+        time.setTypes(new LinkedHashSet<>(List.of("string", "null")));
+      }
+      for (String name : List.of("OfferSummary", "Offer", "SummaryInbox", "Inbox")) {
+        Schema<?> shape = schemas.get(name);
+        shape.setRequired(new ArrayList<>(shape.getProperties().keySet()));
+      }
+      schemas.get("OfferSummary").setAdditionalProperties(false);
       api.getPaths()
           .forEach(
               (path, p) ->
@@ -286,7 +301,18 @@ class ApiDocs {
                                   case "remove" -> Removed.class;
                                   default -> null;
                                 };
-                            if (type != null)
+                            if ("offers".equals(key))
+                              op.getResponses()
+                                  .get("200")
+                                  .setContent(
+                                      content(
+                                          "application/json",
+                                          new ComposedSchema()
+                                              .anyOf(
+                                                  List.of(
+                                                      ref(SummaryInbox.class),
+                                                      ref(Inbox.class)))));
+                            else if (type != null)
                               op.getResponses()
                                   .get("200")
                                   .setContent(
@@ -355,7 +381,14 @@ class ApiDocs {
                                   case "demo" ->
                                       "Mock role access requires DEMO_ENABLED=true. Private"
                                           + " demonstrations only.";
-                                  case "offers", "ping", "offline", "reject", "accept" ->
+                                  case "offers" ->
+                                      "Rider matching the path ID. By default (details=false),"
+                                          + " returns only offer_id and order_id for each open,"
+                                          + " unexpired offer. Pass details=true for full"
+                                          + " restaurant, location, distance, surge and expiry"
+                                          + " fields. Offer deadlines are 30 seconds measured by"
+                                          + " the database.";
+                                  case "ping", "offline", "reject", "accept" ->
                                       "Rider matching the path ID. Send lat and lng every five"
                                           + " seconds. Offer deadlines are 30 seconds measured by"
                                           + " the database.";

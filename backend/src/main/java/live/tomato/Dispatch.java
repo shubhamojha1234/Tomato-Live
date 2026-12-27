@@ -187,16 +187,24 @@ class Offers {
   }
 
   @GetMapping
-  Map<String, Object> offers(@PathVariable String id) {
+  Map<String, Object> offers(
+      @PathVariable String id, @RequestParam(defaultValue = "false") boolean details) {
     rider(id);
+    String columns =
+        details
+            ? """
+f.id offer_id,f.order_id,f.expires_at,f.distance_m,f.surge,u.name restaurant,
+a.address pickup_address,a.lat pickup_lat,a.lng pickup_lng,o.address,o.lat,o.lng,
+w.starts_at delivery_start,w.ends_at delivery_end
+"""
+            : "f.id offer_id,f.order_id";
     return Map.of(
         "offers",
         db.rows(
-            """
-select f.id offer_id,f.order_id,f.expires_at,f.distance_m,f.surge,u.name restaurant,
-a.address pickup_address,a.lat pickup_lat,a.lng pickup_lng,o.address,o.lat,o.lng,
-w.starts_at delivery_start,w.ends_at delivery_end
-from rider_offers f join orders o on f.order_id=o.id join users u on u.id=o.restaurant_id
+            "select "
+                + columns
+                + """
+ from rider_offers f join orders o on f.order_id=o.id join users u on u.id=o.restaurant_id
 join restaurant_addresses a on a.restaurant_id=u.id
 left join delivery_slots w on w.id=o.delivery_slot_id
 where o.pickup_slot_id is null and f.rider_id=? and f.state='OPEN' and f.expires_at>clock_timestamp() order by f.expires_at

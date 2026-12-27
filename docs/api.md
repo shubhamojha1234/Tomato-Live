@@ -57,7 +57,7 @@ Set EVAL_ENABLED=true on an isolated evaluation instance. POST /eval/actors is u
 | POST /orders/{id}/status | State-specific actor per README, `{"status":"READY"}` | Updated order |
 | POST /riders/{id}/location | Matching rider. `{lat,lng,timestamp}`, ISO 8601, Unix seconds or ms. Time defaults to receipt. Also accepts latitude and longitude | Latest point and timestamp. Automatically online for 60 seconds |
 | POST /riders/{id}/offline | Matching rider | `{"online":false}` |
-| GET /riders/{id}/offers | Matching rider | `{"offers":[{"offer_id":"...","order_id":"...","expires_at":"..."}]}` plus distance, surge indicator and pickup and drop-off information |
+| GET /riders/{id}/offers | Matching rider. Optional `?details=true` (default `false`) | `{"offers":[{"offer_id":"...","order_id":"..."}]}` (or `{"offers":[]}` when empty). With `?details=true`, also includes `expires_at`, `distance_m`, `surge`, restaurant, pickup/drop-off addresses and coordinates, and optional delivery window |
 | POST /riders/{id}/offers/{offerId}/accept | Matching rider, no body | Order summary with `rider_id`. State remains READY until pickup |
 | POST /riders/{id}/offers/{offerId}/reject | Matching rider, no body | `{order_id,state:"REJECTED"}` and a new queue request |
 | GET /orders/{id}/track | Owner customer or admin. Accept text/event-stream | Tracking SSE snapshots |
